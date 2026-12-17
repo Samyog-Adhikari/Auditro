@@ -125,7 +125,8 @@ Frontend is served under blueprint `dashboard` (`src/gate/dashboard/routes.py` o
 | # | Route | Template | Allowed Roles | Context Keys Passed to Template | Key Frontend Responsibilities |
 |---|---|---|---|---|---|
 | 1 | *All pages* | `base.html` + `partials/system_banner.html` | Logged-in | `current_user`, `system_status`, `csrf_token()` | Role-filtered navbar, user badge, `#toast-region`, `#system-banner` (`hx-get="/partials/system-status" hx-trigger="load, every 60s"`). |
-| 2 | `GET /login`, `GET /auth/totp` | `auth/login.html`, `auth/totp.html` | Public | `google_login_enabled`, `error`, `next_url` | Primary Google Workspace Sign-In button; collapsible Break-Glass Admin email/password form; TOTP 6-digit code screen. |
+| 2 | `GET /login`, `POST /auth/login`, `GET /auth/google`, `GET /auth/google/callback`, `GET/POST /auth/totp`, `POST /auth/logout` | `auth/login.html`, `auth/totp.html` | Public (logout: logged-in) | `google_login_enabled`, `error`, `next_url` | Primary Google Workspace Sign-In button (`/auth/google`); collapsible Break-Glass Admin form (`POST /auth/login`); TOTP 6-digit form (`POST /auth/totp`); logout form (`POST /auth/logout`). |
+| 2b | `GET /partials/system-status` | `partials/system_banner.html` | Logged-in | `system_status` | HTMX partial returning degraded/down banners for Drive, Mail, and OCR pollers. |
 | 3 | `GET /` & `GET /tickets` | `tickets/list.html` + `partials/ticket_table.html` | All | `tickets`, `filters`, `pagination`, `gates`, `statuses`, `clients_filter` | HTMX filter bar (status, gate, client, search) updating `#ticket-table`, severity badges (`blocker`/`major`), SLA/idle highlights, quick link to Verify if `NeedsVerification`. |
 | 4 | `GET /tickets/unrouted` | `tickets/unrouted.html` | All | `unrouted_tickets`, `gates` | List of unlabelled submissions with classifier top-2 candidate scores and 1-click gate+client selector (`POST /api/v1/tickets/{id}/route`). |
 | 5 | `GET /tickets/<ticket_no>` | `tickets/detail.html` + `partials/round_findings.html` | All w/ Drive ACL | `ticket`, `client`, `rounds`, `selected_round`, `findings`, `documents`, `outputs`, `approvals`, `ocr_edits`, `can_approve`, `can_waive`, `can_release` | Round tabs + round diff badges (`new`, `still_open`, `resolved`); findings grouped by severity with Wiki links & evidence refs; Senior "Edits since OCR" panel (highlighting edits that flipped a rule); pinned files (`source_changed` badge) & O1–O6 Drive links; Approve / Return / Release / Cancel / Requeue / Waive modal actions. |
@@ -245,7 +246,8 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Files:** `src/gate/clients/services.py`, `src/gate/api/tickets.py`, `src/gate/api/clients.py`, `src/gate/api/system.py`, `src/gate/api/schemas.py`, `src/gate/dashboard/contracts.py`, `src/gate/dashboard/routes.py`, `tests/integration/test_api_core.py`
   - **Details:**
     - Implement `/api/v1/tickets`, `/api/v1/tickets/{id}`, `/api/v1/tickets/{id}/rounds/{n}`, `/cancel`, `/requeue`, `/clients`, `/clients/{id}/services`, `/system/status` using Pydantic v2 + Spectree (`/apidocs`).
-    - Implement `dashboard/routes.py` rendering the exact templates and frozen context dicts defined in §3.3 (`login`, `totp`, `tickets/list`, `tickets/detail`, `clients/list`, `clients/detail`).
+    - Define a `DriveAccessChecker` protocol/dependency in `tickets/`/`api/` (defaulting to an active-user allow stub in `M1` dev/tests, replaced cleanly by `drive/access.py` in `M4-T2` without modifying `M1` endpoints).
+    - Implement `dashboard/routes.py` rendering the exact templates and frozen context dicts defined in §3.3 (`login`, `totp`, `partials/system_banner`, `tickets/list`, `tickets/detail`, `clients/list`, `clients/detail`).
   - **Done When:** API integration tests pass for CRUD, role filters (`junior` sees own), state transitions, and Spectree `/apidocs` loads cleanly.
   - **Commit:** `feat(api): add core ticket, client, and dashboard route contracts`
 
@@ -304,17 +306,23 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** All golden tests pass in CI (`pytest tests/golden/`); rule set passes loader validation.
   - **Commit:** `feat(rules): add bill ruleset, excel template parser, and golden fixtures`
 
-- [ ] **M2-T4: Rules Management, Version Approval & Dry-Run API + Frontend UI**
-  - **Owner:** Backend (ChatGPT) then Frontend (Antigravity)
+- [ ] **M2-T4: Rules Management, Version Approval & Dry-Run API**
+  - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M2-T3`, `M1-T4`
   - **Docs:** [PRD.md US-6](documents/PRD.md), [TRD.md §9](documents/TRD.md), `TASK.md §3.2, §3.3`
-  - **Backend Files (ChatGPT):** `src/gate/rules/service.py`, `src/gate/api/rules.py`, update `src/gate/dashboard/routes.py` (`/rules`, `/rules/<gate>/dry-run`), `tests/integration/test_rules_api.py`
-  - **Frontend Files (Antigravity):** `src/gate/dashboard/templates/rules/list.html`, `src/gate/dashboard/templates/rules/dry_run.html`, `tests/ui/test_rules_pages.py`
-  - **Details:**
-    - Backend: `GET /api/v1/rules/{gate}`, `POST /api/v1/rules/{gate}/versions/{v}/approve` (enforcing `can_approve_rules`), `POST /api/v1/rules/{gate}/dry-run` (uploads file, parses without creating ticket, returns findings).
-    - Frontend: Rule versions table, Approve Draft CTA (visible only if `can_approve_rules`), Dry Run upload form + live findings preview table.
-  - **Done When:** Senior can upload sample `.xlsx` in Dry Run UI and view findings; Rule Approver can activate version; non-approver gets `403`.
-  - **Commit:** `feat(rules): add rule management and dry-run api and ui` *(split Backend & Frontend commits)*
+  - **Files:** `src/gate/rules/service.py`, `src/gate/api/rules.py`, update `src/gate/dashboard/routes.py` (`/rules`, `/rules/<gate>/dry-run`), `tests/integration/test_rules_api.py`
+  - **Details:** `GET /api/v1/rules/{gate}`, `POST /api/v1/rules/{gate}/versions/{v}/approve` (enforcing `can_approve_rules`), `POST /api/v1/rules/{gate}/dry-run` (uploads file, parses without creating ticket, returns findings), and `/rules` + `/rules/<gate>/dry-run` dashboard routes.
+  - **Done When:** API tests pass for rule listing, dry-run preview, `can_approve_rules` enforcement (`403` for non-approver), and version activation.
+  - **Commit:** `feat(rules): add rule management, approval, and dry-run api`
+
+- [ ] **M2-T5: Frontend Rules Management & Dry-Run UI**
+  - **Owner:** Frontend (Antigravity)
+  - **Depends On:** `M2-T4`, `M0-T3`
+  - **Docs:** [PRD.md US-6](documents/PRD.md), `TASK.md §3.3`
+  - **Files:** `src/gate/dashboard/templates/rules/list.html`, `src/gate/dashboard/templates/rules/dry_run.html`, `tests/ui/test_rules_pages.py`
+  - **Details:** Rule versions table (`draft`/`approved`/`retired`), Approve Draft CTA (visible only if `can_approve_rules`), Dry Run upload form + live findings preview table.
+  - **Done When:** UI tests verify version list rendering, approver-only button gating, and dry-run form submission with CSRF.
+  - **Commit:** `feat(ui): add rules management and dry-run views`
 
 ---
 
@@ -469,17 +477,23 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** Synthetic series fixtures + `hypothesis` order-invariance tests + golden tests for `BILL-027`..`035` pass.
   - **Commit:** `feat(rules): implement history checks HIST-01..13 and bill history rules`
 
-- [ ] **M6-T3: Waivers, Legacy Drive Backfill Job & History API/UI**
-  - **Owner:** Backend (ChatGPT) then Frontend (Antigravity)
+- [ ] **M6-T3: Waivers, Legacy Drive Backfill Job & History API**
+  - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M6-T2`, `M4-T2`
   - **Docs:** [HISTORY_REFERENCE.md §6, §8](documents/HISTORY_REFERENCE.md), [PRD.md US-12](documents/PRD.md), `TASK.md §3.2, §3.3`
-  - **Backend Files (ChatGPT):** `src/gate/history/backfill.py`, `src/gate/tasks/backfill_tasks.py`, `src/gate/api/history.py` (`/findings/{id}/waive`, `/history/{client}/{key}`, `/waivers`, `/history/backfill`), `src/gate/dashboard/routes.py` (`/history/waivers`, `/history/backfill`)
-  - **Frontend Files (Antigravity):** `src/gate/dashboard/templates/history/waivers.html`, `src/gate/dashboard/templates/history/backfill.html`, update `tickets/detail.html` (Waive modal on eligible findings + Useful/False-alarm feedback buttons), `tests/ui/test_history_pages.py`
-  - **Details:**
-    - Backend: Waivers block arithmetic/identity/exact-duplicate Blockers (`HISTORY_REFERENCE.md §6`); backfill runs at low priority, pauses when live `ocr` queue is non-empty (`OPERATIONS.md §6`), idempotent by `(drive_file_id, revision)`, tags `legacy-unverified` until senior samples & confirms ≥20 records.
-    - Frontend: Waive modal (mandatory reason + optional expiry) on non-Blocker history findings in `detail.html`; Waivers review table; Backfill trigger & 20-record sample confirmation checklist.
+  - **Files:** `src/gate/history/backfill.py`, `src/gate/tasks/backfill_tasks.py`, `src/gate/api/history.py` (`/findings/{id}/waive`, `/history/{client}/{key}`, `/waivers`, `/history/backfill`), `src/gate/dashboard/routes.py` (`/history/waivers`, `/history/backfill`), `tests/integration/test_history_api.py`
+  - **Details:** Waivers block arithmetic/identity/exact-duplicate Blockers (`HISTORY_REFERENCE.md §6`); backfill runs at low priority, pauses when live `ocr` queue is non-empty (`OPERATIONS.md §6`), idempotent by `(drive_file_id, revision)`, tags `legacy-unverified` until senior samples & confirms ≥20 records.
   - **Done When:** End-to-end test confirms waiver suppresses repeat finding with note, arithmetic blocker cannot be waived, and backfill promotes verified batches.
-  - **Commit:** `feat(history): add waivers, legacy backfill job, and review ui` *(split Backend & Frontend commits)*
+  - **Commit:** `feat(history): add waivers, legacy backfill job, and history api`
+
+- [ ] **M6-T4: Frontend History Waivers & Legacy Backfill UI**
+  - **Owner:** Frontend (Antigravity)
+  - **Depends On:** `M6-T3`, `M1-T5`
+  - **Docs:** [HISTORY_REFERENCE.md §6, §8](documents/HISTORY_REFERENCE.md), [PRD.md US-12](documents/PRD.md), `TASK.md §3.3`
+  - **Files:** `src/gate/dashboard/templates/history/waivers.html`, `src/gate/dashboard/templates/history/backfill.html`, update `tickets/detail.html` (Waive modal on eligible findings + Useful/False-alarm feedback buttons), `tests/ui/test_history_pages.py`
+  - **Details:** Waive modal (mandatory reason + optional expiry) on non-Blocker history findings in `detail.html`; Waivers review table; Backfill trigger & 20-record sample confirmation checklist.
+  - **Done When:** UI tests verify waiver modal suppression rules, waivers table, and backfill checklist rendering.
+  - **Commit:** `feat(ui): add history waivers and legacy backfill views`
 
 ---
 
@@ -539,17 +553,25 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
 ### Milestone 8 — Reports, Monitoring, 24/7 Hardening & Failure Drills (`M8`)
 > **Goal ([README.md](documents/README.md), [OPERATIONS.md](documents/OPERATIONS.md)):** Manager reports, alerts, heartbeat, backups, runbooks, and failure drills all pass.
 
-- [ ] **M8-T1: Reporting Queries, CSV Export & Manager Reports UI**
-  - **Owner:** Backend (ChatGPT) then Frontend (Antigravity)
+- [ ] **M8-T1: Reporting Queries, CSV Export & Reports API**
+  - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M7-T1`
   - **Docs:** [PRD.md US-8](documents/PRD.md), [TRD.md §9](documents/TRD.md), `TASK.md §3.2, §3.3`
-  - **Backend Files (ChatGPT):** `src/gate/reports/queries.py`, `src/gate/reports/csv_export.py`, `src/gate/api/reports.py`, `src/gate/dashboard/routes.py` (`/reports`)
-  - **Frontend Files (Antigravity):** `src/gate/dashboard/templates/reports/index.html`, `tests/ui/test_reports_ui.py`
+  - **Files:** `src/gate/reports/queries.py`, `src/gate/reports/csv_export.py`, `src/gate/api/reports.py`, `src/gate/dashboard/routes.py` (`/reports`), `tests/integration/test_reports_api.py`
   - **Details:** First-pass rate, avg rounds, most failed rules, time-in-state turnaround (`junior`, `gate`, `senior`, `approval`), filterable by date/gate/client/junior, CSV export (`manager+` only).
   - **Done When:** Report queries verified against test data; CSV export downloads valid UTF-8 CSV; `junior`/`senior` blocked (`403`).
-  - **Commit:** `feat(reports): add quality/turnaround reports, CSV export, and UI` *(split Backend & Frontend commits)*
+  - **Commit:** `feat(reports): add quality/turnaround reporting queries and csv export`
 
-- [ ] **M8-T2: Heartbeat, SLA Escalations, Alerts, Backups & Runbooks (No Docker)**
+- [ ] **M8-T2: Frontend Manager Reports UI**
+  - **Owner:** Frontend (Antigravity)
+  - **Depends On:** `M8-T1`, `M0-T3`
+  - **Docs:** [PRD.md US-8](documents/PRD.md), `TASK.md §3.3`
+  - **Files:** `src/gate/dashboard/templates/reports/index.html`, `tests/ui/test_reports_ui.py`
+  - **Details:** Filterable KPI cards (first-pass rate, avg rounds), most-failed rules table, time-in-state breakdown, and Export CSV link (`/api/v1/reports/export.csv`).
+  - **Done When:** UI tests verify KPI rendering, filter submission, and `manager+` visibility.
+  - **Commit:** `feat(ui): add manager quality and turnaround reports view`
+
+- [ ] **M8-T3: Heartbeat, SLA Escalations, Alerts, Backups & Runbooks (No Docker)**
   - **Owner:** Backend (ChatGPT) + Ops
   - **Depends On:** `M7-T3`, `M4-T2`, `M4-T3`
   - **Docs:** [OPERATIONS.md §3–12](documents/OPERATIONS.md), [TRD.md §12, §14–15](documents/TRD.md)
@@ -568,7 +590,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
 
 - [ ] **M9-T1: Pre-Pilot Parameter Audit & Production Readiness Checklist**
   - **Owner:** Backend (ChatGPT) + Seniors / Partners
-  - **Depends On:** `M8-T2`
+  - **Depends On:** `M8-T3`
   - **Docs:** [PRD.md §9, §14](documents/PRD.md), [RULES.md §7](documents/RULES.md), [DRIVE_INTEGRATION.md §14](documents/DRIVE_INTEGRATION.md)
   - **Details:**
     - Resolve all `CONFIRM` items in `rules/params/fy_2083_84.yaml` (loader blocks prod startup if any `CONFIRM` remains in used params).
