@@ -160,7 +160,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
 ### Milestone 0 — Skeleton & Infrastructure (`M0`)
 > **Goal ([README.md](documents/README.md), No-Docker Native Override):** Native local services (`postgres`, `redis`, `clamav`, Flask `web`, Celery `worker`/`beat`) start cleanly via `uv`; CI green; `/health` and `/ready` return `200`; base frontend shell renders.
 
-- [ ] **M0-T1: Repository, Tooling & App Factory Scaffold**
+- [x] **M0-T1: Repository, Tooling & App Factory Scaffold**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** None
   - **Docs:** [TRD.md §1–3](documents/TRD.md), [CONVENTIONS.md §2–3, §12](documents/CONVENTIONS.md)
@@ -173,7 +173,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** `ruff check .`, `mypy --strict src/gate`, and `pytest` pass; `GET /api/v1/health` returns `200`.
   - **Commit:** `build: scaffold gate package, settings, and health endpoints`
 
-- [ ] **M0-T2: Native Services Runner, Reverse Proxy Config & CI Pipeline (No Docker)**
+- [x] **M0-T2: Native Services Runner, Reverse Proxy Config & CI Pipeline (No Docker)**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M0-T1`
   - **Docs:** [ARCHITECTURE.md §3, §10](documents/ARCHITECTURE.md), [TRD.md §15](documents/TRD.md), [OPERATIONS.md §3](documents/OPERATIONS.md)
@@ -186,7 +186,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** Local native services start cleanly, `/api/v1/ready` returns `200` against native Postgres/Redis, and CI passes on PR.
   - **Commit:** `build: add native process runner, systemd units, and ci workflow`
 
-- [ ] **M0-T3: Frontend Base Shell, Static Assets & CSRF Wiring**
+- [x] **M0-T3: Frontend Base Shell, Static Assets & CSRF Wiring**
   - **Owner:** Frontend (Antigravity)
   - **Depends On:** `M0-T1`
   - **Docs:** [TRD.md §1](documents/TRD.md), [CONVENTIONS.md §3](documents/CONVENTIONS.md), `TASK.md §3.1, §3.3`
