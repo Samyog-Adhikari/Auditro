@@ -30,7 +30,7 @@ def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
 
     configure_logging()
 
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
     app.config["SECRET_KEY"] = settings.secret_key
     app.config["TESTING"] = settings.gate_env == "test"
     app.config["SESSION_COOKIE_HTTPONLY"] = True
