@@ -1,0 +1,88 @@
+[project]
+name = "gate"
+version = "0.2.0"
+description = "Quality Review Gate: deterministic compliance and quality review modular monolith"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "alembic>=1.13.3",
+  "argon2-cffi>=23.1.0",
+  "authlib>=1.3.2",
+  "celery>=5.4.0",
+  "flask>=3.0.3",
+  "flask-limiter>=3.8.0",
+  "flask-login>=0.6.3",
+  "flask-wtf>=1.2.2",
+  "gunicorn>=23.0.0; sys_platform != 'win32'",
+  "nepali-datetime>=1.0.8.2",
+  "openpyxl>=3.1.5",
+  "prometheus-client>=0.21.0",
+  "psycopg[binary]>=3.2.3",
+  "pydantic>=2.9.2",
+  "pydantic-settings>=2.6.1",
+  "pyotp>=2.9.0",
+  "pyyaml>=6.0.2",
+  "rapidfuzz>=3.10.1",
+  "redis>=5.2.0",
+  "reportlab>=4.2.5",
+  "pypdf>=5.1.0",
+  "spectree>=1.3.1",
+  "sqlalchemy>=2.0.36",
+  "structlog>=24.4.0",
+]
+
+[dependency-groups]
+dev = [
+  "bandit>=1.7.10",
+  "factory-boy>=3.3.1",
+  "hypothesis>=6.118.0",
+  "mypy>=1.13.0",
+  "pip-audit>=2.7.3",
+  "pre-commit>=4.0.1",
+  "pytest>=8.3.3",
+  "pytest-cov>=6.0.0",
+  "ruff>=0.7.4",
+  "types-PyYAML>=6.0.12.20240917",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gate"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM", "RUF"]
+ignore = ["B008", "N818"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+mypy_path = "src"
+packages = ["gate"]
+
+[[tool.mypy.overrides]]
+module = [
+  "flask_limiter.*",
+  "flask_login.*",
+  "flask_wtf.*",
+  "spectree.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+
+[tool.bandit]
+targets = ["src/gate"]
+skips = ["B101"]
