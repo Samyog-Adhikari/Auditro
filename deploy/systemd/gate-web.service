@@ -1,0 +1,19 @@
+[Unit]
+Description=Quality Review Gate Web (Gunicorn + Flask)
+After=network.target postgresql.service redis-server.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=gate
+Group=gate
+WorkingDirectory=/opt/gate
+EnvironmentFile=/etc/gate/gate.env
+ExecStart=/opt/gate/.venv/bin/gunicorn --workers 4 --bind 127.0.0.1:8000 --access-logfile - gate.wsgi:app
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

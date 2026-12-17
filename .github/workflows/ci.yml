@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native PostgreSQL and Redis packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql postgresql-contrib redis-server
+          sudo systemctl start postgresql redis-server
+          sudo -u postgres psql -c "CREATE USER gate WITH PASSWORD 'gate';"
+          sudo -u postgres psql -c "CREATE DATABASE gate_test OWNER gate;"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and dependencies
+        run: uv sync --python 3.12 --locked
+
+      - name: Lint with ruff
+        run: uv run ruff check src tests
+
+      - name: Type-check with mypy
+        run: uv run mypy --strict src/gate
+
+      - name: Run tests
+        env:
+          GATE_ENV: test
+          DATABASE_URL: postgresql+psycopg://gate:gate@127.0.0.1:5432/gate_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: uv run pytest --cov=src/gate --cov-report=term-missing
+
+      - name: Security scan with bandit
+        run: uv run bandit -r src/gate -ll
+
+      - name: Dependency audit with pip-audit
+        run: uv run pip-audit

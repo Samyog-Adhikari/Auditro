@@ -1,0 +1,21 @@
+[Unit]
+Description=Quality Review Gate Celery Worker
+After=network.target postgresql.service redis-server.service clamav-daemon.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=gate
+Group=gate
+WorkingDirectory=/opt/gate
+EnvironmentFile=/etc/gate/gate.env
+ExecStart=/opt/gate/.venv/bin/celery -A gate.celery_app:celery_app worker -Q default,mail,drive,rules,notify,backfill --concurrency=4 --loglevel=INFO
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
