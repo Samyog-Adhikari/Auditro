@@ -75,6 +75,7 @@ module = [
   "flask_limiter.*",
   "flask_login.*",
   "flask_wtf.*",
+  "nepali_datetime.*",
   "spectree.*",
 ]
 ignore_missing_imports = true
