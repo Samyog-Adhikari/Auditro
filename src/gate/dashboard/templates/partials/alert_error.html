@@ -1,0 +1,7 @@
+<article class="gate-alert gate-alert-error" role="alert">
+  <strong>{{ error_code|default('ERROR') }}:</strong>
+  <span>{{ error_message|default('An unexpected error occurred.') }}</span>
+  {% if correlation_id %}
+  <small class="muted">(Ref: <code>{{ correlation_id }}</code>)</small>
+  {% endif %}
+</article>

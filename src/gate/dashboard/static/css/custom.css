@@ -1,0 +1,67 @@
+:root {
+  --gate-blocker: #b91c1c;
+  --gate-major: #c2410c;
+  --gate-minor: #a16207;
+  --gate-info: #1d4ed8;
+  --gate-pass: #15803d;
+  --gate-border: #d4d4d8;
+}
+
+.gate-header {
+  border-bottom: 1px solid var(--gate-border);
+  margin-bottom: 1rem;
+}
+
+.brand {
+  text-decoration: none;
+}
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.compact-btn {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--gate-border);
+}
+
+.badge-blocker { background: #fee2e2; color: var(--gate-blocker); border-color: #fca5a5; }
+.badge-major { background: #ffedd5; color: var(--gate-major); border-color: #fdba74; }
+.badge-minor { background: #fef9c3; color: var(--gate-minor); border-color: #fde047; }
+.badge-info { background: #dbeafe; color: var(--gate-info); border-color: #93c5fd; }
+.badge-pass { background: #dcfce7; color: var(--gate-pass); border-color: #86efac; }
+
+.gate-banner,
+.gate-alert {
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border-left: 4px solid var(--gate-minor);
+}
+
+.gate-banner-down,
+.gate-alert-error {
+  border-left-color: var(--gate-blocker);
+  background: #fef2f2;
+}
+
+.gate-footer {
+  margin-top: 2.5rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--gate-border);
+  color: #6b7280;
+}
+
+.muted {
+  color: #6b7280;
+}

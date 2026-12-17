@@ -1,0 +1,8 @@
+{% if system_status and system_status.banners %}
+  {% for banner in system_status.banners %}
+  <article class="gate-banner gate-banner-{{ banner.level|default('warning') }}" role="status">
+    <strong>{{ banner.component|upper }}:</strong> {{ banner.message }}
+    {% if banner.since %}<small class="muted"> (since {{ banner.since }})</small>{% endif %}
+  </article>
+  {% endfor %}
+{% endif %}
