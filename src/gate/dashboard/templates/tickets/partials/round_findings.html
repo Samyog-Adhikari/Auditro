@@ -1,0 +1,51 @@
+<div id="round-findings">
+  {% if selected_round %}
+  <p class="muted">
+    Round {{ selected_round.round_no }} &middot;
+    Result: <strong>{{ selected_round.result|upper }}</strong> &middot;
+    Rule Set: <code>{{ selected_round.rule_set_version or 'N/A' }}</code>
+  </p>
+  {% endif %}
+
+  {% set severities = [('blocker', 'Blockers'), ('major', 'Majors'), ('minor', 'Minors'), ('info', 'Info')] %}
+  {% set has_any = findings|length > 0 %}
+  {% if has_any %}
+    {% for sev_key, sev_label in severities %}
+      {% set group = findings | selectattr('severity', 'equalto', sev_key) | list %}
+      {% if group %}
+      <section class="findings-group">
+        <h3>
+          <span class="badge badge-{{ sev_key }}">{{ sev_label }} ({{ group|length }})</span>
+        </h3>
+        {% for f in group %}
+        <article class="finding-card">
+          <header class="finding-head">
+            <strong><code>{{ f.rule_id }}</code></strong>
+            <span class="badge">{{ f.status_vs_previous }}</span>
+            {% if f.evidence_confidence is defined and f.evidence_confidence < 1.0 %}
+              <small class="muted">Confidence: {{ (f.evidence_confidence * 100)|round|int }}%</small>
+            {% endif %}
+          </header>
+          <p>{{ f.message }}</p>
+          {% if f.fix_hint %}
+            <p><small><strong>Fix:</strong> {{ f.fix_hint }}</small></p>
+          {% endif %}
+          <footer class="finding-meta">
+            {% if f.location %}
+              <small class="muted">Location: <code>{{ f.location }}</code></small>
+            {% endif %}
+            {% if f.wiki_ref %}
+              <small class="muted">Wiki: <code>{{ f.wiki_ref }}</code></small>
+            {% endif %}
+          </footer>
+        </article>
+        {% endfor %}
+      </section>
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    <article class="badge-pass">
+      <strong>No findings recorded for this round.</strong>
+    </article>
+  {% endif %}
+</div>

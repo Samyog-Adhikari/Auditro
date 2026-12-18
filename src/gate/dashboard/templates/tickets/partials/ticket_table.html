@@ -1,0 +1,76 @@
+<figure>
+  <table role="grid">
+    <thead>
+      <tr>
+        <th>Ticket</th>
+        <th>Gate</th>
+        <th>Client</th>
+        <th>Status</th>
+        <th>Round</th>
+        <th>Issues</th>
+        <th>Submitter</th>
+        <th>Opened (KTM)</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in tickets %}
+      <tr>
+        <td><a href="/tickets/{{ t.ticket_no }}"><strong>{{ t.ticket_no }}</strong></a></td>
+        <td><code>#{{ t.gate }}</code></td>
+        <td>{{ t.client_code }} &middot; {{ t.client_name }}</td>
+        <td><span class="badge">{{ t.status }}</span></td>
+        <td>R{{ t.current_round }}</td>
+        <td>
+          {% if t.blockers %}
+            <span class="badge badge-blocker">{{ t.blockers }} Blocker</span>
+          {% endif %}
+          {% if t.majors %}
+            <span class="badge badge-major">{{ t.majors }} Major</span>
+          {% endif %}
+          {% if not t.blockers and not t.majors %}
+            <span class="muted">—</span>
+          {% endif %}
+        </td>
+        <td>{{ t.submitter_name }}</td>
+        <td>{{ t.opened_at|format_ktm }}</td>
+        <td>
+          {% if t.status == 'NeedsVerification' %}
+            <a href="/tickets/{{ t.ticket_no }}/verify" role="button" class="compact-btn">Verify</a>
+          {% elif t.status == 'Unrouted' %}
+            <a href="/tickets/unrouted" role="button" class="outline compact-btn">Route</a>
+          {% else %}
+            <a href="/tickets/{{ t.ticket_no }}" class="compact-btn">Open</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No matching tickets found.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</figure>
+
+{% if pagination.pages > 1 %}
+<nav aria-label="Pagination" class="pagination-row">
+  <small class="muted">Page {{ pagination.page }} of {{ pagination.pages }} ({{ pagination.total }} total)</small>
+  <div>
+    {% if pagination.page > 1 %}
+      <a href="/tickets?page={{ pagination.page - 1 }}&status={{ filters.status }}&gate={{ filters.gate }}&client_id={{ filters.client_id }}&q={{ filters.q|urlencode }}"
+         hx-get="/tickets?page={{ pagination.page - 1 }}&status={{ filters.status }}&gate={{ filters.gate }}&client_id={{ filters.client_id }}&q={{ filters.q|urlencode }}"
+         hx-target="#ticket-table"
+         role="button"
+         class="outline compact-btn">Previous</a>
+    {% endif %}
+    {% if pagination.page < pagination.pages %}
+      <a href="/tickets?page={{ pagination.page + 1 }}&status={{ filters.status }}&gate={{ filters.gate }}&client_id={{ filters.client_id }}&q={{ filters.q|urlencode }}"
+         hx-get="/tickets?page={{ pagination.page + 1 }}&status={{ filters.status }}&gate={{ filters.gate }}&client_id={{ filters.client_id }}&q={{ filters.q|urlencode }}"
+         hx-target="#ticket-table"
+         role="button"
+         class="outline compact-btn">Next</a>
+    {% endif %}
+  </div>
+</nav>
+{% endif %}

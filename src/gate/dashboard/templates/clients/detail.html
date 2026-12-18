@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}{{ client.code }} — Client Master{% endblock %}
+
+{% block content %}
+<section>
+  <header class="page-head">
+    <div>
+      <h1>{{ client.code }} — {{ client.legal_name }}</h1>
+      <p class="muted">PAN: <code>{{ client.pan }}</code> &middot; Risk: {{ client.risk_level }}</p>
+    </div>
+    <a href="/clients" class="outline secondary compact-btn" role="button">All Clients</a>
+  </header>
+
+  <article>
+    <header><strong>Client Profile</strong></header>
+    <form onsubmit="event.preventDefault(); submitUpdateClient(this);">
+      <div class="grid">
+        <label>Legal Name <input name="legal_name" value="{{ client.legal_name }}" required></label>
+        <label>PAN <input name="pan" value="{{ client.pan }}" required></label>
+        <label>
+          Risk Level
+          <select name="risk_level">
+            {% for lvl in ['low', 'medium', 'high'] %}
+              <option value="{{ lvl }}" {% if client.risk_level == lvl %}selected{% endif %}>{{ lvl }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="grid">
+        <label>Invoice Series <input name="invoice_series" value="{{ client.invoice_series }}"></label>
+        <label>Payment Terms (days) <input name="payment_terms_days" type="number" value="{{ client.payment_terms_days }}"></label>
+        <label>Drive Folder ID <input name="drive_folder_id" value="{{ client.drive_folder_id or '' }}"></label>
+      </div>
+      <div class="grid">
+        <label><input type="checkbox" name="vat_registered" {% if client.vat_registered %}checked{% endif %}> VAT Registered</label>
+        <label><input type="checkbox" name="pan_required_on_invoice" {% if client.pan_required_on_invoice %}checked{% endif %}> Buyer PAN Required</label>
+        <label><input type="checkbox" name="is_active" {% if client.is_active %}checked{% endif %}> Active</label>
+      </div>
+      <button type="submit">Save Client</button>
+    </form>
+  </article>
+
+  <article>
+    <header><strong>Agreed Service Catalogue</strong></header>
+    <figure>
+      <table role="grid">
+        <thead>
+          <tr>
+            <th>Service Name</th>
+            <th>Default Rate</th>
+            <th>Unit</th>
+            <th>VAT</th>
+            <th>TDS</th>
+            <th>Active</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in services %}
+          <tr>
+            <td>{{ s.service_name }}</td>
+            <td><code>{{ s.default_rate }}</code></td>
+            <td>{{ s.unit }}</td>
+            <td>{{ "Yes" if s.vat_applicable else "No" }}</td>
+            <td>{{ s.tds_category if s.tds_applicable else "No" }}</td>
+            <td>{{ "Active" if s.is_active else "Inactive" }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">No agreed services added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </figure>
+
+    <form onsubmit="event.preventDefault(); submitAddService(this);">
+      <div class="grid">
+        <label>Service Name <input name="service_name" required placeholder="Monthly Bookkeeping"></label>
+        <label>Default Rate <input name="default_rate" required pattern="^\d+(\.\d{1,2})?$" placeholder="3250.00"></label>
+        <label>Unit <input name="unit" value="month" required></label>
+      </div>
+      <div class="grid">
+        <label><input type="checkbox" name="vat_applicable" checked> VAT Applicable</label>
+        <label><input type="checkbox" name="tds_applicable"> TDS Applicable</label>
+      </div>
+      <button type="submit" class="outline">Add Service Item</button>
+    </form>
+  </article>
+</section>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+async function submitUpdateClient(form) {
+  const fd = new FormData(form);
+  await gateFetch("/api/v1/clients/{{ client.id }}", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      legal_name: fd.get("legal_name"),
+      pan: fd.get("pan"),
+      risk_level: fd.get("risk_level"),
+      invoice_series: fd.get("invoice_series") || "",
+      payment_terms_days: Number(fd.get("payment_terms_days") || 30),
+      drive_folder_id: fd.get("drive_folder_id") || null,
+      vat_registered: fd.get("vat_registered") === "on",
+      pan_required_on_invoice: fd.get("pan_required_on_invoice") === "on",
+      is_active: fd.get("is_active") === "on"
+    })
+  });
+  location.reload();
+}
+
+async function submitAddService(form) {
+  const fd = new FormData(form);
+  await gateFetch("/api/v1/clients/{{ client.id }}/services", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      service_name: fd.get("service_name"),
+      default_rate: fd.get("default_rate"),
+      unit: fd.get("unit"),
+      vat_applicable: fd.get("vat_applicable") === "on",
+      tds_applicable: fd.get("tds_applicable") === "on"
+    })
+  });
+  location.reload();
+}
+</script>
+{% endblock %}
