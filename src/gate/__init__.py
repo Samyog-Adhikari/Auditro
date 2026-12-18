@@ -17,6 +17,7 @@ from gate.config import Settings
 from gate.dashboard import dashboard_bp
 from gate.extensions import DatabaseState, csrf, limiter, login_manager, spec
 from gate.logging import configure_logging
+from gate.utils.dates_bs import format_bs, format_ktm
 
 
 def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
@@ -104,6 +105,8 @@ def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
     app.register_blueprint(api_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
+    app.jinja_env.filters["format_ktm"] = format_ktm
+    app.jinja_env.filters["format_bs"] = format_bs
     register_error_handlers(app)
     spec.register(app)
 

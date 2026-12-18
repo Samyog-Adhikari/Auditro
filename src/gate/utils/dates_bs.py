@@ -57,19 +57,24 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def format_ktm(dt: datetime | None) -> str:
-    """Format a UTC datetime in Asia/Kathmandu for display."""
-    if dt is None:
+def format_ktm(dt: datetime | str | None) -> str:
+    """Format a UTC datetime or ISO-8601 string in Asia/Kathmandu for display."""
+    if dt is None or dt == "":
         return ""
-    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    parsed = datetime.fromisoformat(dt) if isinstance(dt, str) else dt
+    aware = parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
     return aware.astimezone(KTM_TZ).strftime("%Y-%m-%d %H:%M")
 
 
 def format_bs(value: date | datetime | str | None) -> str:
-    """Format a date, datetime, or BS string as YYYY-MM-DD BS."""
-    if value is None:
+    """Format a date, datetime, ISO timestamp, or BS string as YYYY-MM-DD BS."""
+    if value is None or value == "":
         return ""
     if isinstance(value, str):
+        if "T" in value or len(value) > 10:
+            parsed = datetime.fromisoformat(value)
+            aware = parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+            return ad_to_bs(aware.astimezone(KTM_TZ).date())
         bs = parse_bs_date(value)
         return f"{bs.year:04d}-{bs.month:02d}-{bs.day:02d}"
     if isinstance(value, datetime):
