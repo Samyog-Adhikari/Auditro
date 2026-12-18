@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from gate.api.errors import GateError
+from gate.exceptions import GateError
 
 TWO_PLACES = Decimal("0.01")
 

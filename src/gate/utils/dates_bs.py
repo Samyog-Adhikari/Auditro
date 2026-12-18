@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import nepali_datetime
 
-from gate.api.errors import GateError
+from gate.exceptions import GateError
 
 KTM_TZ = ZoneInfo("Asia/Kathmandu")
 _BS_PATTERN = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")

@@ -5,10 +5,14 @@ import uuid
 from typing import Any
 
 import structlog
-from flask import Flask, Response, g, request
+from flask import Flask, Response, g, jsonify, redirect, request, url_for
+from flask.typing import ResponseReturnValue
 
 from gate.api import api_bp
 from gate.api.errors import register_error_handlers
+from gate.auth.models import User
+from gate.auth.oidc import init_oauth
+from gate.auth.routes import auth_bp
 from gate.config import Settings
 from gate.dashboard import dashboard_bp
 from gate.extensions import DatabaseState, csrf, limiter, login_manager, spec
@@ -21,6 +25,7 @@ def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
     Args:
         config: Optional Settings instance or overrides mapping for tests.
     """
+    import gate.models  # noqa: F401
     if isinstance(config, Settings):
         settings = config
     elif isinstance(config, dict):
@@ -47,13 +52,40 @@ def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
 
     csrf.init_app(app)
     login_manager.init_app(app)
-    login_manager.login_view = "dashboard.login"
+    login_manager.login_view = "auth.login"
     limiter.init_app(app)
+    init_oauth(app, settings)
 
-    def _load_stub_user(_user_id: str) -> None:
-        return None
+    def _load_user(user_id: str) -> User | None:
+        try:
+            uid = uuid.UUID(user_id)
+        except ValueError:
+            return None
+        with db_state.session() as db_session:
+            user = db_session.get(User, uid)
+            if user is not None and user.is_active:
+                return user
+            return None
 
-    login_manager.user_loader(_load_stub_user)
+    login_manager.user_loader(_load_user)
+
+    def _unauthorized() -> ResponseReturnValue:
+        if request.path.startswith("/api/"):
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "Authentication required.",
+                            "correlation_id": getattr(g, "correlation_id", ""),
+                        }
+                    }
+                ),
+                401,
+            )
+        return redirect(url_for("auth.login", next=request.path))
+
+    login_manager.unauthorized_handler(_unauthorized)
 
     @app.before_request
     def _bind_correlation_id() -> None:
@@ -70,6 +102,7 @@ def create_app(config: Settings | dict[str, Any] | None = None) -> Flask:
         return response
 
     app.register_blueprint(api_bp)
+    app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     register_error_handlers(app)
     spec.register(app)

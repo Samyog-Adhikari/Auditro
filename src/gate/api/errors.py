@@ -1,51 +1,24 @@
-"""Domain exceptions and consistent JSON error handling."""
+"""Consistent JSON error handling for domain, validation, and HTTP errors."""
 from __future__ import annotations
 
 from flask import Flask, Response, g, jsonify
 from pydantic import ValidationError as PydanticValidationError
 from werkzeug.exceptions import HTTPException
 
+from gate.exceptions import (
+    AccessDeniedError,
+    GateError,
+    InvalidTransition,
+    SubmissionParseError,
+)
 
-class GateError(Exception):
-    """Base domain exception mapped to the standard JSON error envelope."""
-
-    status_code: int = 400
-    code: str = "GATE_ERROR"
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str | None = None,
-        status_code: int | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.message = message
-        if code is not None:
-            self.code = code
-        if status_code is not None:
-            self.status_code = status_code
-
-
-class InvalidTransition(GateError):
-    """Raised when a ticket state transition is not permitted."""
-
-    status_code = 409
-    code = "TICKET_STATE_INVALID"
-
-
-class SubmissionParseError(GateError):
-    """Raised when an input file cannot be parsed into a submission."""
-
-    status_code = 422
-    code = "SUBMISSION_PARSE_ERROR"
-
-
-class AccessDeniedError(GateError):
-    """Raised when role or Google Drive access checks fail."""
-
-    status_code = 403
-    code = "DRIVE_ACCESS_DENIED"
+__all__ = [
+    "AccessDeniedError",
+    "GateError",
+    "InvalidTransition",
+    "SubmissionParseError",
+    "register_error_handlers",
+]
 
 
 def _error_response(code: str, message: str, status_code: int) -> tuple[Response, int]:

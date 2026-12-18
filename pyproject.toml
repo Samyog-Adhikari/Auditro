@@ -71,6 +71,7 @@ packages = ["gate"]
 
 [[tool.mypy.overrides]]
 module = [
+  "authlib.*",
   "celery.*",
   "flask_limiter.*",
   "flask_login.*",
