@@ -203,7 +203,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
 ### Milestone 1 — Domain Core, Auth, State Machine & Audit (`M1`)
 > **Goal ([README.md](documents/README.md)):** A ticket moves through states via API; auth & roles enforced; every state transition writes an immutable audit entry.
 
-- [ ] **M1-T1: PostgreSQL Schema & Initial Alembic Migrations**
+- [x] **M1-T1: PostgreSQL Schema & Initial Alembic Migrations**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M0-T1`
   - **Docs:** [TRD.md §4](documents/TRD.md), [CONVENTIONS.md §4](documents/CONVENTIONS.md), [HISTORY_REFERENCE.md §3](documents/HISTORY_REFERENCE.md)
@@ -216,7 +216,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** `alembic upgrade head` and `alembic downgrade base` succeed cleanly; `hypothesis` property tests pass for `money.py` and `dates_bs.py`.
   - **Commit:** `feat(db): add initial v0.2 schema, alembic migrations, and core utils`
 
-- [ ] **M1-T2: Append-Only Audit Logger & Ticket State Machine**
+- [x] **M1-T2: Append-Only Audit Logger & Ticket State Machine**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M1-T1`
   - **Docs:** [ARCHITECTURE.md §6](documents/ARCHITECTURE.md), [CONVENTIONS.md §4, §5](documents/CONVENTIONS.md)
@@ -227,7 +227,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** Unit tests cover 100% of allowed and forbidden transitions; coverage ≥90% on `state_machine.py`.
   - **Commit:** `feat(tickets): implement state machine and transactional audit logger`
 
-- [ ] **M1-T3: Auth (Google OIDC + Break-Glass Argon2id/TOTP) & Role Decorators**
+- [x] **M1-T3: Auth (Google OIDC + Break-Glass Argon2id/TOTP) & Role Decorators**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M1-T1`
   - **Docs:** [TRD.md §1, §10](documents/TRD.md), [DRIVE_INTEGRATION.md §2, §6](documents/DRIVE_INTEGRATION.md), [CONVENTIONS.md §3](documents/CONVENTIONS.md)
@@ -239,7 +239,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** Integration tests verify OIDC domain restriction, TOTP enforcement, CSRF rejection without token, and role 403s.
   - **Commit:** `feat(auth): add Google OIDC, break-glass TOTP login, and role guards`
 
-- [ ] **M1-T4: Core Ticket, Client & System Status API Endpoints + Thin Dashboard Routes**
+- [x] **M1-T4: Core Ticket, Client & System Status API Endpoints + Thin Dashboard Routes**
   - **Owner:** Backend (ChatGPT)
   - **Depends On:** `M1-T2`, `M1-T3`
   - **Docs:** [TRD.md §9](documents/TRD.md), `TASK.md §3.2, §3.3`
@@ -251,7 +251,7 @@ Per [CONVENTIONS.md](documents/CONVENTIONS.md), **do not silently pick defaults 
   - **Done When:** API integration tests pass for CRUD, role filters (`junior` sees own), state transitions, and Spectree `/apidocs` loads cleanly.
   - **Commit:** `feat(api): add core ticket, client, and dashboard route contracts`
 
-- [ ] **M1-T5: Frontend Auth, Ticket Queue/Detail & Client Master UI**
+- [x] **M1-T5: Frontend Auth, Ticket Queue/Detail & Client Master UI**
   - **Owner:** Frontend (Antigravity)
   - **Depends On:** `M0-T3`, `M1-T4`
   - **Docs:** [PRD.md US-4, US-7](documents/PRD.md), `TASK.md §3.2, §3.3`
