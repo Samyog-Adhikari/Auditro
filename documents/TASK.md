@@ -116,7 +116,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 1 — Supabase Schema, RLS, Auth & Admin Activity Monitor (`M1`)
 > **Goal:** Staff sign in safely via `anon` key + RLS; disabled users blocked; immutable `activity_log` captures actions and displays live in Admin Activity Monitor.
 
-- [ ] **M1-T1: Supabase SQL Schema, Immutable `activity_log` Trigger, RLS & Core RPCs**
+- [x] **M1-T1: Supabase SQL Schema, Immutable `activity_log` Trigger, RLS & Core RPCs**
   - **Owner:** Core / DB
   - **Depends On:** `M0-T1`
   - **Files:** `supabase/migrations/0001_core_schema.sql`, `supabase/migrations/0002_rls_and_rpcs.sql`, `supabase/seed_dev.sql`
@@ -128,7 +128,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** SQL migrations apply cleanly to a Supabase project; RLS & RPC checks verified.
   - **Commit:** `feat(db): add Supabase v0.3 schema, RLS policies, and atomic RPCs`
 
-- [ ] **M1-T2: Supabase Client, `keyring` AuthStore, DTOs & `AuthService` / `ActivityService`**
+- [x] **M1-T2: Supabase Client, `keyring` AuthStore, DTOs & `AuthService` / `ActivityService`**
   - **Owner:** Core / Services
   - **Depends On:** `M0-T1`, `M1-T1`
   - **Files:** `src/auditro/data/{client.py,auth_store.py,dtos.py,realtime.py}`, `src/auditro/data/repositories/{auth_repo.py,activity_repo.py}`, `src/auditro/services/{auth_service.py,activity_service.py}`, `tests/unit/test_auth_and_activity.py`
@@ -138,7 +138,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** Unit tests pass (mocked Supabase client) and integration tests pass when `AUDITOR_TEST_SUPABASE_URL` is configured.
   - **Commit:** `feat(auth): add Supabase auth client, keyring store, and activity service`
 
-- [ ] **M1-T3: Login Window & Admin Activity Monitor UI**
+- [x] **M1-T3: Login Window & Admin Activity Monitor UI**
   - **Owner:** Desktop UI (PySide6)
   - **Depends On:** `M0-T2`, `M1-T2`
   - **Files:** `src/auditro/ui/views/{login_view.py,activity_view.py}`, wire into `app_window.py`, `tests/ui/test_m1_auth_activity.py`
@@ -153,7 +153,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 2 — Master Task List, Daily Task Board & Exclusive Claiming (`M2`)
 > **Goal:** Admin manages Master Tasks and generates/assigns Daily Tasks; staff pick open tasks atomically; every staff member immediately sees who owns each task.
 
-- [ ] **M2-T1: Task State Machine, Task Repository & `TaskService`**
+- [x] **M2-T1: Task State Machine, Task Repository & `TaskService`**
   - **Owner:** Core / Services
   - **Depends On:** `M1-T2`
   - **Files:** `src/auditro/core/task_state_machine.py`, `src/auditro/data/repositories/task_repo.py`, `src/auditro/services/task_service.py`, `tests/unit/test_task_state_machine.py`
@@ -163,7 +163,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** 100% of allowed and forbidden task transitions pass unit tests (≥90% coverage on `task_state_machine.py`); concurrent `claim_task` conflict handling tested.
   - **Commit:** `feat(tasks): add Master/Daily task state machine and atomic claim service`
 
-- [ ] **M2-T2: Master Task List & Daily Task Board UI (`PySide6`)**
+- [x] **M2-T2: Master Task List & Daily Task Board UI (`PySide6`)**
   - **Owner:** Desktop UI (PySide6)
   - **Depends On:** `M1-T3`, `M2-T1`
   - **Files:** `src/auditro/ui/views/{master_tasks_view.py,daily_tasks_view.py}`, `tests/ui/test_m2_tasks_ui.py`
