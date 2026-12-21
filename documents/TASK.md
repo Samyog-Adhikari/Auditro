@@ -262,7 +262,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 7 — Optional Single-PC `n8n` Automation & Google Drive Sync (`M7`)
 > **Goal:** Optional native `n8n` on 1 always-on PC handles 24/7 IMAP/SMTP intake, threaded replies (`O1`), Google Drive `Inbox/` watching, and daily task scheduling; `.exe` supports per-user Drive OAuth upload/fetch.
 
-- [ ] **M7-T1: Per-User Drive OAuth Service in `.exe` + Native `n8n` Workflow Templates**
+- [x] **M7-T1: Per-User Drive OAuth Service in `.exe` + Native `n8n` Workflow Templates**
   - **Owner:** Core / Automation + UI (`settings_view.py`)
   - **Depends On:** `M6-T1`
   - **Files:** `src/auditro/services/drive_service.py`, `src/auditro/ui/views/settings_view.py`, `n8n/{mail_intake.json,drive_intake.json,daily_task_generator.json,sla_reminders.json,threaded_reply.json}`, `tests/unit/test_drive_service.py`

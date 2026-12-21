@@ -1,0 +1,27 @@
+{
+  "name": "Auditro - Threaded O1 Reply",
+  "nodes": [
+    {
+      "parameters": { "path": "auditro-ticket-reply", "httpMethod": "POST" },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "gate@firm.com",
+        "toEmail": "={{$json.to_email}}",
+        "subject": "=Re: {{$json.subject}}"
+      },
+      "name": "Send Threaded SMTP Reply",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Send Threaded SMTP Reply", "type": "main", "index": 0 }]] }
+  },
+  "active": false
+}

@@ -1,0 +1,27 @@
+{
+  "name": "Auditro - Mail Intake (#bill)",
+  "nodes": [
+    {
+      "parameters": { "pollTimes": { "item": [{ "mode": "everyX", "value": 2, "unit": "minutes" }] } },
+      "name": "IMAP Trigger",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SUPABASE_URL}}/rest/v1/mail_messages",
+        "sendBody": true
+      },
+      "name": "Log Mail Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "IMAP Trigger": { "main": [[{ "node": "Log Mail Message", "type": "main", "index": 0 }]] }
+  },
+  "active": false
+}

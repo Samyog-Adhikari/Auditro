@@ -1,0 +1,26 @@
+{
+  "name": "Auditro - SLA Reminders",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 2 }] } },
+      "name": "Every 2 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.SUPABASE_URL}}/rest/v1/daily_tasks?status=in.(Open,WaitingReview)"
+      },
+      "name": "Fetch Pending Tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Every 2 Hours": { "main": [[{ "node": "Fetch Pending Tasks", "type": "main", "index": 0 }]] }
+  },
+  "active": false
+}

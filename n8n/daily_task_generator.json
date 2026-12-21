@@ -1,0 +1,27 @@
+{
+  "name": "Auditro - Daily Task Generator (08:00 KTM)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }] } },
+      "name": "08:00 Daily Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SUPABASE_URL}}/rest/v1/rpc/generate_daily_tasks",
+        "sendBody": true
+      },
+      "name": "Generate Daily Tasks RPC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "08:00 Daily Cron": { "main": [[{ "node": "Generate Daily Tasks RPC", "type": "main", "index": 0 }]] }
+  },
+  "active": false
+}

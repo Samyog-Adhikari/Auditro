@@ -1,0 +1,27 @@
+{
+  "name": "Auditro - Google Drive Inbox Watch",
+  "nodes": [
+    {
+      "parameters": { "triggerOn": "specificFolder", "event": "fileCreated" },
+      "name": "Drive Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SUPABASE_URL}}/rest/v1/drive_sync_state",
+        "sendBody": true
+      },
+      "name": "Upsert Drive Sync State",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Drive Trigger": { "main": [[{ "node": "Upsert Drive Sync State", "type": "main", "index": 0 }]] }
+  },
+  "active": false
+}
