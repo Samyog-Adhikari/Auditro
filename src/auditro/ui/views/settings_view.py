@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 from auditro import __version__
 from auditro.core.config import Settings
 from auditro.data.dtos import UserProfileDTO
+from auditro.services.ai_advisor import FREE_MODELS, AIAdvisorService
 from auditro.services.drive_service import DriveService
 
 
@@ -72,7 +74,36 @@ class SettingsView(QWidget):
         drive_form.addRow("", self.unlink_drive_btn)
         layout.addWidget(drive_box)
 
-        # 3. Environment Info
+        # 3. Optional OpenRouter Free AI
+        ai_box = QGroupBox("Optional OpenRouter Free AI (Advisory Only, PII-Redacted)")
+        ai_form = QFormLayout(ai_box)
+        self.ai_key_input = QLineEdit()
+        self.ai_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ai_key_input.setPlaceholderText("sk-or-v1-... (stored in Windows Credential Manager)")
+        if AIAdvisorService.load_api_key():
+            self.ai_key_input.setPlaceholderText("Saved in Windows Credential Manager")
+
+        self.ai_model_combo = QComboBox()
+        self.ai_model_combo.addItems(list(FREE_MODELS))
+        self.ai_status = QLabel("Advisory-only; never changes deterministic rule results.")
+
+        ai_btns = QHBoxLayout()
+        save_ai_btn = QPushButton("Save Key")
+        save_ai_btn.clicked.connect(self._save_ai_key)
+        clear_ai_btn = QPushButton("Clear Key")
+        clear_ai_btn.setProperty("secondary", True)
+        clear_ai_btn.clicked.connect(self._clear_ai_key)
+        ai_btns.addWidget(save_ai_btn)
+        ai_btns.addWidget(clear_ai_btn)
+        ai_btns.addStretch(1)
+
+        ai_form.addRow("API Key", self.ai_key_input)
+        ai_form.addRow("Free Model", self.ai_model_combo)
+        ai_form.addRow("", ai_btns)
+        ai_form.addRow("Policy", self.ai_status)
+        layout.addWidget(ai_box)
+
+        # 4. Environment Info
         env_box = QGroupBox("Application Info")
         env_form = QFormLayout(env_box)
         env_form.addRow("Version", QLabel(f"Auditro v{__version__}"))
@@ -112,3 +143,17 @@ class SettingsView(QWidget):
         if self.actor:
             self.drive_service.unlink(self.actor.email)
             self.refresh_drive_status()
+
+    def _save_ai_key(self) -> None:
+        key = self.ai_key_input.text().strip()
+        if key:
+            AIAdvisorService.save_api_key(key)
+            self.ai_key_input.clear()
+            self.ai_key_input.setPlaceholderText("Saved in Windows Credential Manager")
+            self.ai_status.setText("OpenRouter API key saved to Credential Manager.")
+
+    def _clear_ai_key(self) -> None:
+        AIAdvisorService.clear_api_key()
+        self.ai_key_input.clear()
+        self.ai_key_input.setPlaceholderText("sk-or-v1-... (stored in Windows Credential Manager)")
+        self.ai_status.setText("OpenRouter API key removed.")

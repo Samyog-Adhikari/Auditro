@@ -277,7 +277,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 8 — Optional OpenRouter Free AI Advisor (`M8`)
 > **Goal:** Opt-in, PII-redacted advisory helper (`Info` summary, reply draft, `Unrouted` gate suggestion) using user's free OpenRouter key in `keyring`.
 
-- [ ] **M8-T1: `AIAdvisorService` (PII-Redacted OpenRouter Client) & Settings/Drawer UI**
+- [x] **M8-T1: `AIAdvisorService` (PII-Redacted OpenRouter Client) & Settings/Drawer UI**
   - **Owner:** Core / Services + Desktop UI (PySide6)
   - **Depends On:** `M0-T1`, `M7-T1`
   - **Files:** `src/auditro/services/ai_advisor.py`, update `src/auditro/ui/views/{settings_view.py,check_file_view.py,tickets_view.py}`, `tests/unit/test_ai_advisor.py`
