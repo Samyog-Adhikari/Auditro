@@ -1,0 +1,27 @@
+# M10-T7: #mail Quality Review Gate ruleset
+gate: mail
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: MAIL-001
+    title: Client is active
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record before dispatching mail."
+    wiki_ref: "mail-standard#active-client"
+
+  - id: MAIL-002
+    title: Dispatch date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "Dispatch date '{actual}' is invalid BS date."
+    fix_hint: "Use YYYY-MM-DD BS format."
+    wiki_ref: "mail-standard#bs-date"

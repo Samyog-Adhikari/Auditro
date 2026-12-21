@@ -303,7 +303,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 10 — Additional Gates Expansion (`M10`)
 > **Goal:** Add `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` one gate at a time without modifying `core/` or `rules/engine.py`.
 
-- [ ] **M10-T1..T7: Per-Gate Expansion Template**
+- [x] **M10-T1..T7: Per-Gate Expansion Template**
   - **Gates in order:** `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`
   - **Files per gate:** `rules/<gate>/ruleset.yaml`, `templates_xlsx/<gate>_v1.xlsx`, `src/auditro/pipeline/extract/<gate>.py`, optional `O7` output, `tests/golden/<gate>/*`
   - **Done When:** Golden tests pass, senior peer review approved, Rule Approver activates version.

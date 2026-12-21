@@ -1,0 +1,36 @@
+# M10-T3: #ledger Quality Review Gate ruleset
+gate: ledger
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: LDG-001
+    title: Client is active
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record."
+    wiki_ref: "ledger-standard#active-client"
+
+  - id: LDG-002
+    title: Ledger posting date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "Ledger date '{actual}' is not a valid BS date."
+    fix_hint: "Use YYYY-MM-DD BS format."
+    wiki_ref: "ledger-standard#bs-date"
+
+  - id: LDG-003
+    title: Ledger line amounts are non-negative
+    severity: blocker
+    check:
+      type: non_negative
+    message: "Line {row} contains negative value."
+    fix_hint: "Enter non-negative debit/credit amounts."
+    wiki_ref: "ledger-standard#non-negative"

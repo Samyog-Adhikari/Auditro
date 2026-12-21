@@ -1,0 +1,50 @@
+# M10-T2: #tds Quality Review Gate ruleset
+gate: tds
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: TDS-001
+    title: Client is active for TDS filing
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record before running #tds gate."
+    wiki_ref: "tds-standard#active-client"
+
+  - id: TDS-002
+    title: Deductee PAN is 9 digits when provided
+    severity: blocker
+    when:
+      all:
+        - { ref: header.buyer_pan, not_null: true }
+    check:
+      type: regex
+      field: header.buyer_pan
+      pattern: "^\\d{9}$"
+    message: "Deductee PAN '{actual}' must be 9 digits."
+    fix_hint: "Enter 9-digit PAN without dashes."
+    wiki_ref: "tds-standard#pan"
+
+  - id: TDS-003
+    title: TDS payment date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "TDS date '{actual}' is not a valid BS date."
+    fix_hint: "Use YYYY-MM-DD BS format."
+    wiki_ref: "tds-standard#bs-date"
+
+  - id: TDS-004
+    title: TDS amounts are non-negative
+    severity: blocker
+    check:
+      type: non_negative
+    message: "Line {row} contains negative TDS base or tax."
+    fix_hint: "Use positive values only."
+    wiki_ref: "tds-standard#non-negative"

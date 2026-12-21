@@ -1,0 +1,36 @@
+# M10-T5: #payroll Quality Review Gate ruleset
+gate: payroll
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: PAY-001
+    title: Client is active
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record."
+    wiki_ref: "payroll-standard#active-client"
+
+  - id: PAY-002
+    title: Payroll period date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "Payroll date '{actual}' is invalid BS date."
+    fix_hint: "Use YYYY-MM-DD BS format."
+    wiki_ref: "payroll-standard#bs-date"
+
+  - id: PAY-003
+    title: No negative salary or deduction rows
+    severity: blocker
+    check:
+      type: non_negative
+    message: "Payroll row {row} contains a negative value."
+    fix_hint: "Ensure gross salary and deductions are non-negative."
+    wiki_ref: "payroll-standard#non-negative"

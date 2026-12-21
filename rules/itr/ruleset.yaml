@@ -1,0 +1,41 @@
+# M10-T6: #itr Quality Review Gate ruleset
+gate: itr
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: ITR-001
+    title: Client is active
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record."
+    wiki_ref: "itr-standard#active-client"
+
+  - id: ITR-002
+    title: Taxpayer PAN is 9 digits
+    severity: blocker
+    when:
+      all:
+        - { ref: header.buyer_pan, not_null: true }
+    check:
+      type: regex
+      field: header.buyer_pan
+      pattern: "^\\d{9}$"
+    message: "Taxpayer PAN '{actual}' must be 9 digits."
+    fix_hint: "Enter 9-digit IRD PAN."
+    wiki_ref: "itr-standard#pan"
+
+  - id: ITR-003
+    title: Filing date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "ITR date '{actual}' is invalid BS date."
+    fix_hint: "Use YYYY-MM-DD BS format."
+    wiki_ref: "itr-standard#bs-date"
