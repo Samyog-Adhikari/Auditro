@@ -178,7 +178,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 3 — Pure Rule Engine & `#bill` Golden Tests (`M3`)
 > **Goal:** Pure Python `Decimal` rule engine runs `#bill` rules on official Excel template and typed submissions with ≥90% coverage on `rules/`.
 
-- [ ] **M3-T1: YAML Rule Loader, Parameter Schema & Pure Check Registry**
+- [x] **M3-T1: YAML Rule Loader, Parameter Schema & Pure Check Registry**
   - **Owner:** Core / Services
   - **Depends On:** `M0-T1`
   - **Files:** `src/auditro/rules/{models.py,loader.py,engine.py}`, `src/auditro/rules/checks/*.py`, `src/auditro/utils/words_np.py`, `rules/params/fy_2083_84.yaml`, `rules/approval_matrix.yaml`, `tests/unit/test_rules_engine.py`
@@ -186,7 +186,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** Unit + `hypothesis` tests pass; `mypy --strict` clean; ≥90% coverage on `rules/`.
   - **Commit:** `feat(rules): implement pure YAML rule loader and check engine`
 
-- [ ] **M3-T2: `#bill` Rule Set (`PARSE-001..003`, `BILL-001..026`), Excel Template & Golden Suite**
+- [x] **M3-T2: `#bill` Rule Set (`PARSE-001..003`, `BILL-001..026`), Excel Template & Golden Suite**
   - **Owner:** Core / Services
   - **Depends On:** `M3-T1`
   - **Files:** `rules/bill/ruleset.yaml`, `templates_xlsx/bill_v1.xlsx`, `src/auditro/pipeline/extract/bill_excel.py`, `tests/golden/bill/BILL-*/`, `tests/golden/test_bill_golden.py`

@@ -66,6 +66,8 @@ packages = ["auditro"]
 [[tool.mypy.overrides]]
 module = [
   "nepali_datetime.*",
+  "openpyxl.*",
+  "reportlab.*",
 ]
 ignore_missing_imports = true
 

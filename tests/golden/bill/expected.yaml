@@ -1,0 +1,25 @@
+cases:
+  - name: pass_standard
+    file: pass_standard/invoice.xlsx
+    passed: true
+    expected_rule_ids: []
+
+  - name: fail_parse_version
+    file: fail_parse_version/invoice.xlsx
+    passed: false
+    expected_rule_ids: [PARSE-001]
+
+  - name: fail_parse_formula_error
+    file: fail_parse_formula_error/invoice.xlsx
+    passed: false
+    expected_rule_ids: [PARSE-003]
+
+  - name: fail_bill_math_and_pan
+    file: fail_bill_math_and_pan/invoice.xlsx
+    passed: false
+    expected_rule_ids: [BILL-005, BILL-016]
+
+  - name: fail_bill_vat_exempt
+    file: fail_bill_vat_exempt/invoice.xlsx
+    passed: false
+    expected_rule_ids: [BILL-014, BILL-015]
