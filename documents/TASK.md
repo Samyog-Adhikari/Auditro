@@ -220,7 +220,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 5 — Local Tesseract 5 OCR Pipeline & Visual Verification Screen (`M5`)
 > **Goal:** Scans, phone photos, HEIC, `.docx`, and mixed PDFs run local Tesseract 5 (`eng`+`nep`), extract fields with confidence, and open the PySide6 Verification Overlay when uncertain.
 
-- [ ] **M5-T1: Local OCR Preprocessing, Tesseract 5 Engine, Classifier & Field Extractor**
+- [x] **M5-T1: Local OCR Preprocessing, Tesseract 5 Engine, Classifier & Field Extractor**
   - **Owner:** Core / Services
   - **Depends On:** `M4-T1`
   - **Files:** `src/auditro/pipeline/{normalize.py,ocr_preprocess.py,ocr_engine.py,classify.py}`, `src/auditro/pipeline/extract/{profiles.py,anchors.py,patterns.py,confidence.py,bill_ocr.py}`, `scripts/ocr_benchmark.py`, `tests/unit/test_ocr_extract.py`
