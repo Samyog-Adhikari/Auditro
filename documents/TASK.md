@@ -207,7 +207,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** State machine tests (≥90% cov), safety rejection tests, and `O2`–`O6` output generation tests pass.
   - **Commit:** `feat(gate): add ticket state machine, safety checks, and O2-O6 generators`
 
-- [ ] **M4-T2: Check File, Ticket Queue/Detail, Clients & Rules UI (`PySide6`)**
+- [x] **M4-T2: Check File, Ticket Queue/Detail, Clients & Rules UI (`PySide6`)**
   - **Owner:** Desktop UI (PySide6)
   - **Depends On:** `M2-T2`, `M4-T1`
   - **Files:** `src/auditro/ui/views/{check_file_view.py,tickets_view.py,clients_view.py,rules_view.py}`, `tests/ui/test_m4_gate_ui.py`
