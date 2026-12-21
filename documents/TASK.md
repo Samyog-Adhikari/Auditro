@@ -89,7 +89,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 0 — Desktop Skeleton, Pure Utilities & Packaging Smoke (`M0`)
 > **Goal:** Python 3.12 (`uv`), PySide6 shell, `Settings` + `keyring`, `core/` primitives, CI, and PyInstaller `--onedir` smoke build (`auditro.exe`) launches cleanly.
 
-- [ ] **M0-T1: Repository, `uv` Tooling, Pure Core & Utilities**
+- [x] **M0-T1: Repository, `uv` Tooling, Pure Core & Utilities**
   - **Owner:** Core / Services
   - **Files:** `pyproject.toml`, `uv.lock`, `.env.example`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `src/auditro/core/{config.py,exceptions.py,logging.py,pii_redactor.py}`, `src/auditro/utils/{money.py,dates_bs.py,hashing.py}`, `tests/unit/test_m0_core.py`
   - **Details:**
@@ -100,7 +100,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** `ruff`, `mypy --strict`, `pytest`, and `bandit` pass with `hypothesis` tests for `money`, `dates_bs`, and `pii_redactor`.
   - **Commit:** `build: scaffold auditro desktop package, pure utils, and ci`
 
-- [ ] **M0-T2: PySide6 App Shell, Async Worker Bridge & PyInstaller Smoke Build**
+- [x] **M0-T2: PySide6 App Shell, Async Worker Bridge & PyInstaller Smoke Build**
   - **Owner:** Desktop UI (PySide6) + Packaging
   - **Depends On:** `M0-T1`
   - **Files:** `src/auditro/main.py`, `src/auditro/ui/{app_window.py,theme.py,workers.py}`, `auditro.spec`, `tests/ui/test_m0_shell.py`
