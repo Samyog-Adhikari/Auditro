@@ -290,7 +290,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 9 — Packaging, Inno Setup Installer, Ops Runbooks & Pilot (`M9`)
 > **Goal:** Distributable `AuditroSetup-x.y.z.exe` tested on clean Windows laptops; Tesseract bundled; `CONFIRM` tax parameters finalized; pilot metrics reviewed.
 
-- [ ] **M9-T1: Inno Setup Installer, Update Checker, Backup Scripts & Runbooks**
+- [x] **M9-T1: Inno Setup Installer, Update Checker, Backup Scripts & Runbooks**
   - **Owner:** Packaging + Ops
   - **Depends On:** `M7-T1`, `M8-T1`
   - **Files:** `auditro.spec` (final w/ Tesseract/assets), `installer/auditro.iss`, `scripts/backup_supabase.ps1`, `docs/runbooks/01..06.md`
