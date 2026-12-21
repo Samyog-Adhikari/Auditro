@@ -113,6 +113,38 @@ class TicketsView(QWidget):
         self.findings_table.verticalHeader().setVisible(False)
         detail_lay.addWidget(self.findings_table, 1)
 
+        # Unrouted routing bar (shown when ticket.status == 'Unrouted')
+        self.route_bar = QHBoxLayout()
+        self.route_label = QLabel("Unrouted Ticket — Assign Gate:")
+        self.route_gate_combo = QComboBox()
+        self.route_gate_combo.addItems(["bill", "vat", "tds", "ledger", "bank", "payroll", "itr"])
+        self.route_btn = QPushButton("Route Ticket")
+        self.route_btn.clicked.connect(lambda: self._transition("Parsed"))
+        self.route_bar.addWidget(self.route_label)
+        self.route_bar.addWidget(self.route_gate_combo)
+        self.route_bar.addWidget(self.route_btn)
+        self.route_bar.addStretch(1)
+        self.route_container = QWidget()
+        self.route_container.setLayout(self.route_bar)
+        self.route_container.hide()
+        detail_lay.addWidget(self.route_container)
+
+        # Senior "Edits since OCR" audit table
+        self.edits_label = QLabel("Edits Since OCR (Senior Audit)")
+        self.edits_label.setVisible(is_senior)
+        detail_lay.addWidget(self.edits_label)
+
+        self.edits_table = QTableWidget(0, 4)
+        self.edits_table.setHorizontalHeaderLabels(
+            ["Field", "OCR Value", "Final Value", "Edited By"]
+        )
+        self.edits_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.edits_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.edits_table.verticalHeader().setVisible(False)
+        self.edits_table.setMaximumHeight(140)
+        self.edits_table.setVisible(is_senior)
+        detail_lay.addWidget(self.edits_table)
+
         splitter.addWidget(detail_panel)
         splitter.setSizes([520, 480])
         layout.addWidget(splitter, 1)
@@ -160,6 +192,7 @@ class TicketsView(QWidget):
         self.approve_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.return_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.release_btn.setEnabled(ticket.status == "Approved")
+        self.route_container.setVisible(ticket.status == "Unrouted")
 
         def _on_ok(detail: object) -> None:
             if isinstance(detail, TicketDetailDTO):
@@ -169,6 +202,12 @@ class TicketsView(QWidget):
                     self.findings_table.setItem(r, 1, QTableWidgetItem(f.severity.upper()))
                     self.findings_table.setItem(r, 2, QTableWidgetItem(f.status_vs_previous))
                     self.findings_table.setItem(r, 3, QTableWidgetItem(f.message))
+                self.edits_table.setRowCount(len(detail.ocr_edits))
+                for r, ed in enumerate(detail.ocr_edits):
+                    self.edits_table.setItem(r, 0, QTableWidgetItem(str(ed.get("field", ""))))
+                    self.edits_table.setItem(r, 1, QTableWidgetItem(str(ed.get("ocr_val", ""))))
+                    self.edits_table.setItem(r, 2, QTableWidgetItem(str(ed.get("final_val", ""))))
+                    self.edits_table.setItem(r, 3, QTableWidgetItem(str(ed.get("edited_by", ""))))
 
         def _on_err(_code: str, msg: str) -> None:
             self.detail_header.setText(f"Error loading detail: {msg}")

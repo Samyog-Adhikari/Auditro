@@ -228,7 +228,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** Unit tests pass for classifier, extractor confidence thresholds, and 200+ doc benchmark script runs cleanly.
   - **Commit:** `feat(ocr): add local Tesseract 5 pipeline, classifier, and field extractor`
 
-- [ ] **M5-T2: PySide6 Split-Pane OCR Verification Overlay & Unrouted Routing UI**
+- [x] **M5-T2: PySide6 Split-Pane OCR Verification Overlay & Unrouted Routing UI**
   - **Owner:** Desktop UI (PySide6)
   - **Depends On:** `M4-T2`, `M5-T1`
   - **Files:** `src/auditro/ui/views/verify_view.py`, update `tickets_view.py` (Unrouted selector + Senior "Edits since OCR" panel), `tests/ui/test_m5_verify_ui.py`
