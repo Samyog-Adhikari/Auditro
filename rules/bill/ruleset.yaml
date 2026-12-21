@@ -1,0 +1,247 @@
+# MVP #bill rule set (PARSE-001..003 checked in parser; BILL-001..024 checked here)
+gate: bill
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: BILL-001
+    title: Client is active
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive and cannot receive new bills."
+    fix_hint: "Activate the client record or choose the correct active client."
+    wiki_ref: "billing-standard#active-client"
+
+  - id: BILL-002
+    title: Buyer name matches client legal name
+    severity: blocker
+    check:
+      type: equals_ref
+      field: header.buyer_name
+      ref: client.legal_name
+      normalize: true
+    message: "Buyer name '{actual}' does not match client legal name '{expected}'."
+    fix_hint: "Update buyer name to '{expected}'."
+    wiki_ref: "billing-standard#buyer-name"
+
+  - id: BILL-004
+    title: Buyer PAN present when required
+    severity: blocker
+    when:
+      all:
+        - { ref: client.pan_required_on_invoice, equals: true }
+    check:
+      type: required_field
+      field: header.buyer_pan
+    message: "Buyer PAN is missing."
+    fix_hint: "Enter the 9-digit buyer PAN for this client."
+    wiki_ref: "billing-standard#buyer-pan"
+
+  - id: BILL-005
+    title: Buyer PAN is 9 digits
+    severity: blocker
+    when:
+      all:
+        - { ref: header.buyer_pan, not_null: true }
+    check:
+      type: regex
+      field: header.buyer_pan
+      pattern: "^\\d{9}$"
+    message: "Buyer PAN '{actual}' must be exactly 9 digits."
+    fix_hint: "Enter digits only (no spaces or dashes)."
+    wiki_ref: "billing-standard#pan-format"
+
+  - id: BILL-006
+    title: Invoice number matches client series
+    severity: major
+    when:
+      all:
+        - { ref: client.invoice_series, not_equals: "" }
+    check:
+      type: regex
+      field: header.invoice_no
+      pattern_ref: client.invoice_series
+    message: "Invoice number '{actual}' does not match expected client series."
+    fix_hint: "Format invoice number to match series pattern {expected}."
+    wiki_ref: "billing-standard#invoice-series"
+
+  - id: BILL-007
+    title: Invoice number not already used
+    severity: blocker
+    check:
+      type: no_duplicates
+      field: header.invoice_no
+    message: "Invoice number '{actual}' has already been approved for this client."
+    fix_hint: "Use the next unused invoice number in the series."
+    wiki_ref: "billing-standard#duplicate-number"
+
+  - id: BILL-008
+    title: Invoice number is next in sequence
+    severity: major
+    check:
+      type: sequence_next
+      field: header.invoice_no
+    message: "Invoice number '{actual}' is not the next sequential number."
+    fix_hint: "Last used was {expected_prev}. Expected {expected}."
+    wiki_ref: "billing-standard#numbering"
+
+  - id: BILL-009
+    title: Invoice date is a valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "Invoice date '{actual}' is not a valid BS date."
+    fix_hint: "Use YYYY-MM-DD format for a real Bikram Sambat calendar date."
+    wiki_ref: "billing-standard#bs-date"
+
+  - id: BILL-010
+    title: Invoice date inside open fiscal year and not future
+    severity: major
+    check:
+      type: date_in_window
+      field: header.invoice_date_bs
+    message: "Invoice date '{actual}' is outside allowed range {expected}."
+    fix_hint: "Ensure the invoice date falls within the open fiscal year and is not in the future."
+    wiki_ref: "billing-standard#fiscal-window"
+
+  - id: BILL-011
+    title: VAT invoice title is Tax Invoice
+    severity: major
+    when:
+      all:
+        - { ref: client.vat_registered, equals: true }
+    check:
+      type: equals_ref
+      field: header.title
+      ref: param.invoice_title_vat
+      normalize: true
+    message: "Invoice title '{actual}' must be '{expected}' for VAT-registered clients."
+    fix_hint: "Change invoice title to '{expected}'."
+    wiki_ref: "billing-standard#tax-invoice-title"
+
+  - id: BILL-012
+    title: Line amount equals quantity times rate
+    severity: blocker
+    check:
+      type: each_row
+      table: lines
+      check:
+        type: arithmetic
+        expr: "quantity * rate"
+        equals_field: amount
+        tolerance: { param: tolerance_amount }
+    message: "Line {row}: amount {actual} does not equal quantity x rate ({expected})."
+    fix_hint: "Update line {row} amount to {expected}."
+    wiki_ref: "billing-standard#line-math"
+
+  - id: BILL-013
+    title: Line sum minus discount equals taxable total
+    severity: blocker
+    check:
+      type: sum_equals
+      subtract_discount: true
+      equals_field: header.taxable_total
+      tolerance: { param: tolerance_amount }
+    message: "Taxable total {actual} does not match line sum minus discount ({expected})."
+    fix_hint: "Update taxable total to {expected}."
+    wiki_ref: "billing-standard#taxable-total"
+
+  - id: BILL-014
+    title: VAT matches VAT rate times VAT-applicable base
+    severity: blocker
+    check:
+      type: bill_vat_amount
+      tolerance: { param: tolerance_amount }
+    message: "VAT amount {actual} does not match standard rate applied to VAT-applicable lines ({expected})."
+    fix_hint: "Expected {expected} but found {actual}."
+    wiki_ref: "billing-standard#vat"
+
+  - id: BILL-015
+    title: VAT is zero when no line is VAT applicable
+    severity: blocker
+    check:
+      type: vat_zero_when_exempt
+    message: "VAT amount must be 0.00 when no line is VAT applicable (found {actual})."
+    fix_hint: "Set VAT amount to 0.00."
+    wiki_ref: "billing-standard#vat-exempt"
+
+  - id: BILL-016
+    title: Grand total equals taxable total plus VAT
+    severity: blocker
+    check:
+      type: arithmetic
+      expr: "taxable_total + vat_amount"
+      equals_field: header.grand_total
+      tolerance: { param: tolerance_amount }
+    message: "Grand total {actual} does not equal taxable total + VAT ({expected})."
+    fix_hint: "Update grand total to {expected}."
+    wiki_ref: "billing-standard#grand-total"
+
+  - id: BILL-017
+    title: No negative quantity, rate, or amount
+    severity: blocker
+    check:
+      type: non_negative
+    message: "Line {row} contains a negative quantity, rate, or amount."
+    fix_hint: "Use positive values (or issue a credit note for reversals)."
+    wiki_ref: "billing-standard#non-negative"
+
+  - id: BILL-018
+    title: Amount in words matches grand total
+    severity: major
+    check:
+      type: words_match_amount
+    message: "Amount in words '{actual}' does not match grand total {expected}."
+    fix_hint: "Rewrite amount in words accurately (lakh/crore format)."
+    wiki_ref: "billing-standard#amount-words"
+
+  - id: BILL-019
+    title: Line descriptions are not vague
+    severity: minor
+    check:
+      type: blocklist_terms
+    message: "Line {row} description '{actual}' is vague or too short."
+    fix_hint: "Describe the specific service rendered and period."
+    wiki_ref: "billing-standard#descriptions"
+
+  - id: BILL-020
+    title: Line description exists in client service catalogue
+    severity: major
+    check:
+      type: lookup_in_catalog
+    message: "Line {row} description '{actual}' is not in the client service catalogue."
+    fix_hint: "Match an agreed service name or ask a senior to update the catalogue."
+    wiki_ref: "billing-standard#service-catalogue"
+
+  - id: BILL-021
+    title: Line rate within agreed rate
+    severity: major
+    check:
+      type: rate_within_agreed
+      tolerance_pct: "0"
+    message: "Line {row} rate {actual} differs from agreed catalogue rate {expected}."
+    fix_hint: "Use {expected} or update the client service agreement."
+    wiki_ref: "billing-standard#agreed-rates"
+
+  - id: BILL-022
+    title: Line VAT flag matches service catalogue
+    severity: major
+    check:
+      type: vat_line_matches_catalog
+    message: "Line {row} VAT flag ({actual}) disagrees with catalogue ({expected})."
+    fix_hint: "Set VAT flag to {expected} to match the agreed service."
+    wiki_ref: "billing-standard#vat-flag"
+
+  - id: BILL-024
+    title: PDF copy attached when required
+    severity: major
+    check:
+      type: attachment_present
+    message: "Required PDF invoice copy is missing."
+    fix_hint: "Attach the matching PDF copy of the invoice."
+    wiki_ref: "billing-standard#pdf-copy"

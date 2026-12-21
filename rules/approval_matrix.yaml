@@ -1,0 +1,30 @@
+# Approval matrix thresholds (RULES.md Section 9)
+default:
+  steps:
+    - role: senior
+gates:
+  bill:
+    steps:
+      - role: senior
+    escalate:
+      - when:
+          any:
+            - { ref: header.grand_total, gt: 500000 }
+            - { ref: client.risk_level, equals: high }
+        add_steps:
+          - role: partner
+  vat:
+    steps:
+      - role: senior
+      - role: manager
+  itr:
+    steps:
+      - role: senior
+      - role: partner
+rules:
+  submitter_cannot_approve: true
+  same_person_cannot_approve_twice: true
+  sla_hours:
+    senior: 24
+    manager: 24
+    partner: 48

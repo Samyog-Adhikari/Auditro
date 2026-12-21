@@ -1,0 +1,37 @@
+# Fiscal year tax and threshold parameters (RULES.md Section 7)
+# Replace CONFIRM markers after senior verification before prod activation.
+fiscal_year_bs: "2083/84"
+fiscal_year_start_bs: "2083-04-01"
+fiscal_year_end_bs: "2084-03-32"
+rounding:
+  mode: half_up
+  places: 2
+tolerance_amount: "0.01"
+vat:
+  standard_rate: "0.13"  # CONFIRM against current Finance Act before go-live
+buyer_pan_required_above: null  # CONFIRM threshold with IRD guidance
+invoice_title_vat: "Tax Invoice"
+vague_terms:
+  - "misc"
+  - "miscellaneous"
+  - "others"
+  - "various"
+  - "service"
+  - "work"
+  - "charges"
+min_description_length: 8
+ocr:
+  confidence_accept: 0.90
+  confidence_verify: 0.70
+history:
+  min_samples: 5
+  rate_drift_pct: 25
+  outlier_z_max: 3.5
+  fuzzy_name_threshold: 92
+  duplicate_date_window_days: 7
+  period_variance_pct: 40
+  recurring_lookback_months: 4
+  recurring_min_hits: 3
+  repeat_error_window_days: 30
+  repeat_error_count: 3
+  learning_mode_months: 3
