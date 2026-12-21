@@ -245,3 +245,66 @@ rules:
     message: "Required PDF invoice copy is missing."
     fix_hint: "Attach the matching PDF copy of the invoice."
     wiki_ref: "billing-standard#pdf-copy"
+
+  - id: BILL-027
+    title: Potential duplicate invoice against approved history
+    severity: major
+    check:
+      type: history_duplicate
+    message: "Invoice amount {actual} matches previously approved ticket {expected}."
+    fix_hint: "Verify this is not a duplicate billing of {expected}."
+    wiki_ref: "history#duplicate"
+
+  - id: BILL-028
+    title: Line rate drifted significantly from historical median
+    severity: minor
+    check:
+      type: history_rate_drift
+    message: "Line {row} rate {actual} drifted >25% from historical median."
+    fix_hint: "Confirm rate change or update client service agreement."
+    wiki_ref: "history#rate-drift"
+
+  - id: BILL-029
+    title: Invoice grand total is a statistical outlier vs history
+    severity: minor
+    check:
+      type: history_outlier
+    message: "Grand total {actual} is an outlier compared to historical invoices."
+    fix_hint: "Review large variance before approval."
+    wiki_ref: "history#outlier"
+
+  - id: BILL-030
+    title: Period total variance exceeds threshold
+    severity: minor
+    check:
+      type: history_period_variance
+    message: "Total {actual} differs significantly from prior period total {expected}."
+    fix_hint: "Add context note if billing volume changed."
+    wiki_ref: "history#period-variance"
+
+  - id: BILL-031
+    title: Missing recurring monthly line item
+    severity: minor
+    check:
+      type: history_missing_recurring
+    message: "Recurring item '{actual}' from recent months is missing."
+    fix_hint: "Include recurring service or note why omitted."
+    wiki_ref: "history#missing-recurring"
+
+  - id: BILL-032
+    title: Counterparty PAN disagrees with approved history
+    severity: major
+    check:
+      type: history_counterparty
+    message: "Buyer PAN {actual} differs from historical PAN {expected} for this buyer."
+    fix_hint: "Confirm buyer PAN {expected} or update counterparty master."
+    wiki_ref: "history#counterparty"
+
+  - id: BILL-035
+    title: Repeated submitter error pattern detected in last 30 days
+    severity: info
+    check:
+      type: history_repeat_error
+    message: "Repeat error pattern detected in last 30 days: {actual}."
+    fix_hint: "Double-check this recurring issue."
+    wiki_ref: "history#repeat-error"

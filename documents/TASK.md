@@ -241,7 +241,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 6 — History Store (`HIST-01`..`13`), Waivers, Approvals & Reports (`M6`)
 > **Goal:** Approved work populates immutable history atomically; `HIST-01`..`13` run on `#bill`; multi-step approval matrix, waivers, and Manager reports work end-to-end.
 
-- [ ] **M6-T1: History Statistics, `HIST-01`..`13` Rules, `ApprovalService` & `ReportService`**
+- [x] **M6-T1: History Statistics, `HIST-01`..`13` Rules, `ApprovalService` & `ReportService`**
   - **Owner:** Core / Services
   - **Depends On:** `M4-T1`, `M3-T2`
   - **Files:** `src/auditro/pipeline/history_stats.py`, `src/auditro/rules/checks/history.py`, `rules/bill/ruleset.yaml` (add `BILL-027`..`035`), `src/auditro/services/{approval_service.py,report_service.py}`, `tests/unit/test_history_checks.py`, `tests/golden/bill/BILL-027..035/`

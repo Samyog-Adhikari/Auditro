@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
+from auditro.rules.checks.history import evaluate_history_check
 from auditro.rules.expr import eval_decimal_expr, lookup_param, resolve_ref
 from auditro.rules.models import (
     BillSubmission,
@@ -234,6 +235,16 @@ class RuleEngine:
         chk = rule.check
         ctype = str(chk["type"])
         out: list[Finding] = []
+
+        if ctype.startswith("history_"):
+            return evaluate_history_check(
+                rule,
+                submission=submission,
+                client=client,
+                history=history,
+                params=params,
+                emit_fn=lambda r, **kw: self._emit(r, **kw),
+            )
 
         if ctype == "client_active":
             if not client.is_active:

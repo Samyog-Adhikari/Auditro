@@ -215,3 +215,30 @@ class CheckFileResultDTO(BaseModel, frozen=True):
     findings: list[FindingDTO] = Field(default_factory=list)
     submission_data: dict[str, object] | None = None
 
+
+class WaiverDTO(BaseModel, frozen=True):
+    """Exception / waiver record for an eligible finding."""
+
+    id: str
+    ticket_id: str
+    ticket_no: str = ""
+    client_code: str = ""
+    rule_id: str
+    reason: str
+    waived_by_name: str = ""
+    expires_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class ReportSummaryDTO(BaseModel, frozen=True):
+    """Manager KPI summary across tasks and Quality Gate tickets."""
+
+    total_tasks: int = 0
+    completed_tasks: int = 0
+    total_tickets: int = 0
+    first_pass_rate: float = 0.0
+    avg_rounds: float = 1.0
+    top_failed_rules: list[tuple[str, int]] = Field(default_factory=list)
+    staff_completion: list[tuple[str, int, int]] = Field(default_factory=list)
+
+
