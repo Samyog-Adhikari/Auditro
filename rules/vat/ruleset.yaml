@@ -1,0 +1,68 @@
+# M10-T1: #vat Quality Review Gate ruleset (uses core pure RuleEngine without modifying engine.py)
+gate: vat
+version: 1.0.0
+status: draft
+effective_from_bs: "2083-04-01"
+params: fy_2083_84
+pass_policy:
+  fail_on: [blocker, major]
+rules:
+  - id: VAT-001
+    title: Client is active for VAT filing
+    severity: blocker
+    check:
+      type: client_active
+    message: "Client {actual} is inactive."
+    fix_hint: "Activate client record before running #vat gate."
+    wiki_ref: "vat-standard#active-client"
+
+  - id: VAT-002
+    title: VAT return period end date is valid BS date
+    severity: blocker
+    check:
+      type: date_bs_valid
+      field: header.invoice_date_bs
+    message: "VAT period date '{actual}' is not a valid BS date."
+    fix_hint: "Use YYYY-MM-DD format."
+    wiki_ref: "vat-standard#period-date"
+
+  - id: VAT-003
+    title: VAT return date inside open fiscal year
+    severity: major
+    check:
+      type: date_in_window
+      field: header.invoice_date_bs
+    message: "VAT period date '{actual}' is outside allowed range {expected}."
+    fix_hint: "Verify return period falls within the open fiscal year."
+    wiki_ref: "vat-standard#fiscal-window"
+
+  - id: VAT-004
+    title: Output VAT matches standard rate on VATable sales
+    severity: blocker
+    check:
+      type: bill_vat_amount
+      tolerance: { param: tolerance_amount }
+    message: "Output VAT {actual} does not match expected {expected}."
+    fix_hint: "Reconcile sales register VAT total to {expected}."
+    wiki_ref: "vat-standard#output-vat"
+
+  - id: VAT-005
+    title: VAT is zero when all supplies are exempt
+    severity: blocker
+    check:
+      type: vat_zero_when_exempt
+    message: "VAT must be 0.00 when no taxable line exists (found {actual})."
+    fix_hint: "Set VAT amount to 0.00."
+    wiki_ref: "vat-standard#exempt"
+
+  - id: VAT-006
+    title: Gross total equals taxable sales plus VAT
+    severity: blocker
+    check:
+      type: arithmetic
+      expr: "taxable_total + vat_amount"
+      equals_field: header.grand_total
+      tolerance: { param: tolerance_amount }
+    message: "Gross total {actual} does not equal taxable + VAT ({expected})."
+    fix_hint: "Update gross total to {expected}."
+    wiki_ref: "vat-standard#gross-total"
