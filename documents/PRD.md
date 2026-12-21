@@ -1,274 +1,154 @@
-# PRD: Quality Review Gate
+# PRD: Auditro — Quality Review Gate & Task Workspace (Desktop `.exe`)
 
-Version 0.2 | Status: Draft | Owner: Partner (product), Senior (rules)
+Version 0.3 | Status: Active | Owner: Partner (product), Senior (rules), Admin (tasks & ops)
 
 ## 1. Problem
 
-Junior staff prepare bills, returns and ledgers. Errors (wrong VAT, missing PAN, skipped invoice numbers, vague descriptions) reach seniors or, worse, clients and the tax office. Seniors spend time on repeat mistakes, feedback is inconsistent and not recorded, and juniors do not learn the rules systematically.
+An accounting and bookkeeping team manages recurring client work (bills, VAT, TDS, ledgers, bank reconciliations, payroll, ITR, client mail). Without one desktop workspace:
+
+1. **Task chaos & duplicate work:** Staff don't know which daily task is unassigned, who already picked a task, or what the admin expects today. Admin cannot easily see all staff activity in one place.
+2. **Repeat compliance errors:** Wrong VAT, missing PAN, skipped invoice numbers, and vague descriptions reach seniors, clients, or the tax office.
+3. **Inconsistent review & no history:** Feedback is scattered across email/chat and not recorded against each client's past approved work.
 
 ## 2. Vision
 
-Every piece of work passes an automatic, consistent checkpoint before a human senior sees it. The junior gets precise, rule-referenced feedback by email within minutes, fixes it, and resubmits. Seniors only review work that has already passed the mechanical checks.
+A lightweight **Windows desktop `.exe` application (Auditro)** installed on every staff laptop and backed by **Supabase (PostgreSQL + Auth + RLS + Realtime)**:
+
+- **Admin** controls the **Master Task List**, generates/assigns the **Daily Task List**, and sees **all staff activities live**.
+- **Staff** view today's **Daily Task List**, **pick unassigned tasks** (locked atomically so no two staff pick the same task, while everyone clearly sees who owns each task), run **deterministic Quality Review Gate checks** directly on Excel/PDF/scan/photo files, verify uncertain OCR fields visually, and submit through senior/partner approvals.
+- Optional **n8n** (running free and natively on **one** always-on PC) handles 24/7 email and Google Drive intake/replies without putting secrets inside staff `.exe` installers.
+- Optional **OpenRouter free API** (PII-redacted, per-user key in Windows Credential Manager) provides **advisory-only** summaries, gate suggestions, and draft replies — zero local LLM storage/RAM required.
 
 ## 3. Goals
 
-- G1: Catch mechanical and compliance errors automatically before senior review.
-- G2: Give feedback inside the email thread, with no new tool needed for juniors.
-- G3: Enforce a clear chain: junior, gate, senior, manager or partner, release.
-- G4: Keep a full audit trail per client and per task.
-- G5: Make rules owned and editable by seniors without code changes.
-- G6: Run on the firm's own server with no generative AI and no files or text sent to any AI or OCR vendor.
-- G7: Accept any common file type (PDF, scan, photo, Excel, Word, Google Docs) and turn it into checkable data with OCR where needed.
-- G8: Review every submission against the client's approved history, not only against static rules.
-- G9: Use Google Drive as the document store with Drive's own access control, so no one reviews a file they could not open.
-- G10: Run 24/7 with no lost submissions during outages.
+- **G1 (Desktop-first `.exe`):** Native Windows app built with Python 3.12 + PySide6, packaged with PyInstaller (`--onedir`) + Inno Setup. No Docker, no Redis, no Celery, no SQLite, no local Ollama.
+- **G2 (Master & Daily Task Visibility):** Admin manages a Master Task List and Daily Task List. Admin can assign tasks OR let staff pick from the open pool; **once assigned or picked by one staff member, all other staff see who owns it and cannot double-claim it**.
+- **G3 (Admin Activity Visibility):** Admin has a real-time, immutable activity feed of every staff action across tasks, tickets, files, OCR edits, waivers, and approvals.
+- **G4 (Zero-Error Automated Gate):** Catch mechanical and compliance errors deterministically using Python `Decimal` rules before senior review.
+- **G5 (Any File In, Verified Out):** Accept Excel templates, native PDFs, scans, phone photos, Word, and Google Docs using local Tesseract 5 OCR (`eng` + `nep`) with confidence scoring and visual human verification.
+- **G6 (History-Aware Review):** Compare every submission against the same client's approved past data (`HISTORY_REFERENCE.md`).
+- **G7 (Cloud-Synced, Secret-Safe):** Shared Supabase Postgres with per-user login and Row-Level Security (RLS) so **no master DB password or `service_role` key exists inside the `.exe`**.
+- **G8 (Zero-Cost Optional Automation & AI):** Optional single-PC native `n8n` for email/Drive polling and replies; optional PII-redacted OpenRouter free API for advisory notes only.
+- **G9 (Rules as Data):** YAML rules owned by seniors, versioned in git/Supabase, tested with golden fixtures.
 
-## 4. Non-goals (v1)
+## 4. Non-Goals (v0.3)
 
-- No generative AI or language-model features (Writer Tools are a separate module).
-- No handwriting recognition. Handwritten documents are routed to manual senior review.
-- No guarantee of perfect OCR. Low-confidence values are verified by a human (see US-10).
+- No Docker, Redis, Celery, SQLite, or browser/SPA web frontend.
+- No local LLM (Ollama) installation or GPU requirement.
+- **No AI pass/fail decisions.** OpenRouter can never override a rule result or compute VAT/PAN/totals.
+- No handwriting recognition (handwritten files route to manual senior review).
 - No direct filing to IRD portals.
-- No client-facing access. Only office staff use the Gate.
-- No replacement of senior judgment. The Gate is a filter, not a decision maker.
-- No cross-client comparison or benchmarking.
+- No client-facing portal (internal firm staff only).
+- No cross-client benchmarking or cross-client data exposure to OpenRouter.
 
-## 5. Users
+## 5. Users & Roles
 
-| Persona | Needs |
-|---------|-------|
-| Junior accountant | Fast, clear, specific feedback. Know exactly what to fix and why |
-| Senior accountant | Only see clean submissions. Edit rules. See repeat-error patterns |
-| Manager | Queue visibility, turnaround times, team quality trends |
-| Partner | Final approval for high-risk items, assurance of control, audit trail |
-| Administrator | Run, back up and secure the system |
+| Role | Primary Needs |
+|---|---|
+| **Junior Accountant** | See Daily Task List, pick open tasks, see who owns other tasks, run `#bill` checks before review, fix findings, verify OCR fields |
+| **Senior Accountant** | Review clean `GatePassed` tickets, approve/return, inspect OCR edits, waive eligible history findings, manage clients & rules |
+| **Manager** | Monitor Daily/Master task progress, queue health, turnaround/quality reports, CSV export, approve escalated steps |
+| **Partner** | Final approval for high-value/high-risk work, full control & audit trail visibility |
+| **Administrator** | Manage users/roles, maintain **Master & Daily Task Lists**, assign/reassign/release tasks, monitor **all staff activities** live |
 
 ## 6. Scope
 
-### 6.1 In scope for MVP
-- Intake by email (hashtag routing) and by Google Drive `Inbox/<gate>` folders.
-- Any supported file type, with OCR for scans and photos (`OCR_PIPELINE.md`).
-- Document classification when no hashtag or folder is given.
-- Field extraction with confidence and a human verification screen.
-- `#bill` gate fully working, including history-based checks.
-- Ticket lifecycle with rounds, findings, approvals, waivers.
-- Client master records and service catalogue used by the rules.
-- Same-thread email replies and outputs O1 to O6 saved to Drive.
-- Drive access control enforced at every step.
-- Web dashboard for seniors, managers and partners.
-- Audit log, basic reports, 24/7 monitoring.
+### 6.1 MVP (Core Desktop `.exe` + `#bill`)
+- Windows `.exe` installer with Supabase Auth login & role-aware sidebar.
+- **Admin Activity Monitor** (append-only activity log, filters by staff/date/action/entity, live Realtime updates).
+- **Master Task List** (CRUD, client, gate, priority, due date BS/AD, recurrence, checklist, active/archived).
+- **Daily Task List** (generated from Master + ad-hoc, Open Pool vs Assigned/Picked vs In Progress vs Waiting Review vs Done).
+- **Exclusive Task Assignment & Self-Pick** (atomic lock + visible assignee badge for all staff + admin reassign/release).
+- **Pure `#bill` Rule Engine** (`PARSE-001..003`, `BILL-001..026`, Excel template + golden tests).
+- **Local Drag-and-Drop Checker** in `.exe` + `O2`–`O6` PDF/XLSX/annotated/certificate outputs.
+- **Local Tesseract 5 OCR (`eng`+`nep`)** + split-pane PySide6 **Verification Overlay** screen.
+- **History Store & Checks** (`HIST-01`..`13`, waivers, learning mode, legacy backfill).
+- **Approvals Workflow** (approval matrix, no self-approval, atomic history write on `Approved`).
+- **Clients & Service Catalogue** CRUD + **Rules Viewer / Dry Run** screen.
+- **Reports & CSV Export** (first-pass rate, avg rounds, most-failed rules, time-in-state, staff task completion).
+- **Single-PC Optional n8n Workflows** for Gmail/IMAP + Google Drive polling and threaded replies (`O1`).
+- **Optional OpenRouter Free AI Helper** (per-user key in `keyring`, PII-redacted, advisory `Info` only).
 
-### 6.2 Next
-`#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`, each with its own extraction profiles and outputs.
+### 6.2 Next (`M10`)
+`#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`.
 
-## 7. User stories and acceptance criteria
+## 7. User Stories & Acceptance Criteria
 
-### US-1 Submit work by email
-As a junior, I email the gate with `#bill`, a client code and the bill template so that I get a review.
-- AC1: Subject or first line containing `#bill` routes to the bill gate. Tag matching is case-insensitive.
-- AC2: Client code is read from `client:<CODE>` in subject or body. Unknown code gives a reply asking for correction, not a crash.
-- AC3: Only allow-listed office senders are processed. Others are ignored and logged.
-- AC4: A ticket ID like `QG-2083-0142` is created and appears in every reply subject.
-- AC5: Unknown hashtags get a reply listing valid hashtags.
-- AC6: Multiple gate tags in one email are rejected with a request to send separately.
+### US-1 Sign in securely from desktop `.exe`
+- **AC1:** Staff sign in with Supabase Auth inside the `.exe`; session tokens are stored securely in Windows Credential Manager (`keyring`).
+- **AC2:** The `.exe` contains **only** the public Supabase URL and `anon` key.
+- **AC3:** Disabled (`is_active = false`) accounts are immediately blocked by Supabase RLS and signed out.
 
-### US-2 Receive findings
-As a junior, I get a reply in the same thread listing what to fix.
-- AC1: Reply arrives within 5 minutes for a submission of up to 10 pages (target, 95th percentile). Longer files get an acknowledgement first.
-- AC2: Findings grouped by severity: Blocker, Major, Minor, Info.
-- AC3: Each finding has rule ID, plain message, the field or row concerned, how to fix, and a Wiki reference.
-- AC4: Reply states Round number and PASSED or NOT PASSED.
-- AC5: Reply is threaded correctly in common clients (Gmail, Outlook, mobile).
+### US-2 Master Task List (Admin)
+- **AC1:** Admin/Manager can create, edit, pause, or archive Master Tasks with: title, description, client, gate (`bill`, `vat`, …, `general`), priority (`low`, `medium`, `high`, `urgent`), recurrence (`none`, `daily`, `weekly`, `monthly`, `quarterly`, `annual`), due day/date (BS/AD), estimated minutes, and default assignee (optional).
+- **AC2:** Every Master Task creation, edit, or archive writes an entry to `activity_log`.
+- **AC3:** Admin can generate a Daily Task List for any date (BS/AD) in one click without duplicating already-generated tasks (idempotent by `(master_task_id, task_date_ad)`).
 
-### US-3 Resubmit
-As a junior, I reply to the same thread with a corrected file.
-- AC1: Reply is linked to the existing ticket by ticket ID in subject or by message headers.
-- AC2: A new Round is created. Previous rounds remain viewable.
-- AC3: Findings from the previous round show as Resolved, Still open, or New.
-- AC4: A resubmission on a ticket that is already approved is refused with a message.
+### US-3 Daily Task List — Assign, Pick & Exclusive Visibility
+- **AC1:** Staff see the Daily Task List for today (or any selected date), grouped or filterable by: **Open (Unassigned)**, **My Tasks**, **Assigned/Picked by Others**, **In Progress**, **In Review**, **Done**.
+- **AC2:** Admin can assign any task to a specific staff member, reassign it, or release it back to Open.
+- **AC3:** Any active staff member can click **Pick Task** on an Open task. Claiming uses an atomic Supabase RPC (`claim_task`) with `WHERE assigned_to IS NULL` — if two staff click simultaneously, **exactly one succeeds** and the second receives `"Already claimed by <Name>"`.
+- **AC4:** **Shared Visibility Rule:** Once a task is assigned by admin or picked by Staff A, **every other staff member immediately sees `"Assigned to: <Name>"` or `"Picked by: <Name>"` plus current status** (updated live via Supabase Realtime + manual Refresh). Confidential client attachments/files remain protected by Drive ACL / RLS.
+- **AC5:** A staff member can release their own claimed task back to the Open pool with a mandatory note (audited), or mark it `In Progress` → `Submitted for Review` → `Done` (linked to a Gate Ticket when the task has a gate).
 
-### US-4 Gate passed, senior review
-As a senior, I am notified only when a ticket has no Blocker or Major findings.
-- AC1: Senior receives email and sees it in the dashboard queue.
-- AC2: Senior can Approve, or Return with comments.
-- AC3: Returned comments are emailed to the junior in the same thread and the ticket goes back to the junior with status Returned by Senior.
-- AC4: A Return by senior starts a new round on resubmission, and the gate runs again.
+### US-4 Admin Activity Visibility
+- **AC1:** Admin has a dedicated **Activity Monitor** screen showing a chronological feed of all staff actions: sign-in/out, task created/assigned/picked/released/completed, ticket created, file checked, OCR edit, finding waived, approved/returned/released, client/rule edited, AI advisory call.
+- **AC2:** Filterable by staff user, date range (BS/AD), client, action type, and entity type; exportable to CSV.
+- **AC3:** `activity_log` is **append-only** (RLS + DB trigger forbid `UPDATE` and `DELETE` from app users).
 
-### US-5 Final approval
-As a manager or partner, I give final approval where the approval matrix requires it.
-- AC1: Required approvers are computed from the approval matrix (gate, amount, client risk).
-- AC2: Approver cannot be the same person as the submitter.
-- AC3: After the last required approval, status becomes Approved and the junior is told it can be released.
-- AC4: Approver identity, time and comment are stored.
+### US-5 Local & Automated Gate Submission (`#bill`)
+- **AC1:** Staff can drag-and-drop an Excel template, PDF, scan, photo, or Word file directly into the `.exe` **Check File** screen, pick a client & gate (or auto-classify), and run rules immediately.
+- **AC2:** When single-PC `n8n` is enabled, emails (`#bill` + `client:<CODE>`) and Google Drive `Inbox/<gate>/` drops automatically create tickets in Supabase that appear inside every authorized `.exe`.
+- **AC3:** Findings are grouped by severity (`blocker`, `major`, `minor`, `info`) with rule ID, message, fix hint, location/cell/page, Wiki reference, confidence score, and round diff (`new`, `still_open`, `resolved`).
 
-### US-6 Manage rules
-As a senior, I edit rules and see their effect before activating.
-- AC1: Rules are YAML in a git repository. The dashboard shows rule sets, versions and status.
-- AC2: A new version stays Draft until approved by a user with the Rule Approver role.
-- AC3: Dry run lets a senior upload a sample file and see findings without creating a ticket.
-- AC4: Each ticket records the rule version used.
+### US-6 Resubmission & Rounds
+- **AC1:** Resubmitting creates a new round linked to the same ticket (`QG-<BS_YEAR>-<0000>`). Previous rounds remain viewable.
+- **AC2:** Resubmission on an `Approved` or `Released` ticket is refused.
 
-### US-7 Manage clients
-As a senior, I maintain the client master record used by the Gate.
-- AC1: Only seniors and above can create or edit clients.
-- AC2: Changes are audit logged with old and new values.
-- AC3: Inactive clients cannot receive new tickets.
+### US-7 Local OCR & Visual Verification
+- **AC1:** Native Excel/CSV and native-text PDFs bypass OCR. Scans, photos, HEIC, and mixed PDFs run local Tesseract 5 (`eng` + `nep`) with preprocessing.
+- **AC2:** Required fields below `0.70` confidence (or missing) move the ticket to `NeedsVerification`.
+- **AC3:** The PySide6 **Verification Screen** shows the page image with zoom/pan + color-coded bounding boxes on the left and editable fields on the right. Every edit logs `value_ocr`, `value_final`, actor, and timestamp.
+- **AC4:** Seniors see an **"Edits since OCR"** panel highlighting edits that flipped a failing rule to passing.
 
-### US-8 Reports
-As a manager, I see quality and turnaround numbers.
-- AC1: Reports by junior, client, gate and rule: first-pass rate, average rounds, most failed rules.
-- AC2: Time in each state (waiting for junior, in gate, waiting for senior, waiting for approval).
-- AC3: Exportable to CSV.
+### US-8 History-Based Review & Waivers
+- **AC1:** Only `Approved` work writes to `history_facts` (atomically inside approval RPC).
+- **AC2:** Checks `HIST-01`..`13` detect gaps, exact/fuzzy duplicates, rate drift, outliers, new counterparties, changed PAN, recurring omissions, regressions, and repeat errors.
+- **AC3:** Seniors can waive history-based Major/Minor/Info findings with mandatory reason and optional expiry. Arithmetic/identity/exact-duplicate Blockers cannot be waived.
 
-### US-9 Submit any file by email or Drive
-As a junior, I send a PDF, a phone photo, a scan or an Excel file, by email or by dropping it in the client's Drive Inbox, and it is read and reviewed.
-- AC1: Accepted types and limits are as in `OCR_PIPELINE.md` Section 2. Unsupported types get a reply listing accepted types.
-- AC2: Scanned PDFs and images are OCR processed. Native PDFs and Excel files are read without OCR.
-- AC3: A Drive submission is identified by the Inbox subfolder (`Inbox/bill/`). A subfolder inside it is one submission with several files.
-- AC4: Corrupt, encrypted or infected files are rejected with a clear reason and never stop other work.
-- AC5: Reply includes outputs O1 to O4 (reply, findings report, extracted data workbook, annotated source) with Drive links.
+### US-9 Approvals, Outputs & Reports
+- **AC1:** Approval matrix determines required steps (`senior`, escalated `manager`/`partner`). Submitter cannot self-approve; same person cannot approve twice.
+- **AC2:** Generate outputs `O2`–`O6` directly from the `.exe` (findings PDF, extracted XLSX, annotated source PDF/PNG, searchable PDF/A, gate certificate PDF) and optionally upload to Google Drive `GateOutput/`.
+- **AC3:** Reports screen (Manager+) covers task completion by staff, SLA/idle tasks, gate first-pass rate, avg rounds, most-failed rules, and time-in-state; CSV export.
 
-### US-10 Verify extracted data
-As a junior, I confirm or correct values the Gate was unsure about, so rules judge the right data.
-- AC1: Ticket enters `NeedsVerification` when any required field is below the confidence threshold or missing.
-- AC2: The screen shows the page image, the box, the value and an edit field.
-- AC3: Original OCR value and corrected value are stored. Every edit is audit logged.
-- AC4: Seniors see edits made since OCR and which rules they affect.
-- AC5: The same file is never OCR processed twice (cache by hash).
+### US-10 Optional OpenRouter Free AI Helper
+- **AC1:** Disabled until the user enters their own free OpenRouter API key in **Settings** (stored in Windows Credential Manager via `keyring`) and toggles AI Advisory ON.
+- **AC2:** Before sending any prompt, a local **PII Redactor** strips PANs, bank numbers, emails, phone numbers, client legal names, and exact invoice raw text unless explicitly approved.
+- **AC3:** AI output is always labeled **`AI Advisory (Info — verify manually)`** and can never change a rule verdict, severity, or ticket pass/fail state.
+- **AC4:** Network errors, timeouts, or `429` rate limits show a non-blocking warning and never block checking, saving, or approvals.
 
-### US-11 Unlabelled files
-As a junior, I drop a file without a tag and the Gate suggests where it belongs.
-- AC1: A rule-based classifier scores the document type.
-- AC2: If unsure, the ticket goes to Unrouted and the submitter picks the gate.
-- AC3: Unrouted items older than 4 hours remind the submitter and the senior.
+### US-11 Drive Access Control & Privacy
+- **AC1:** Staff see client attachments/Drive links only when authorized (RLS + Drive permission check).
+- **AC2:** Never create public Drive share links.
+- **AC3:** Logs contain IDs/codes/event types only — never PANs, names, amounts, or file contents.
 
-### US-12 Review against history
-As a senior, I see findings that compare the work with this client's approved past.
-- AC1: Gaps and duplicates in invoice numbers, rate drift, outliers, new counterparties and changed PAN are detected (`HISTORY_REFERENCE.md`).
-- AC2: Each history finding shows its reference records with Drive links.
-- AC3: A senior can Accept exception with a reason and expiry. Arithmetic and identity Blockers cannot be waived.
-- AC4: Only approved work enters history. Legacy backfill is labelled unverified until sampled by a senior.
-- AC5: With too little history, the Gate says so and does not guess.
-
-### US-13 Drive access control
-As a partner, I need assurance that no one sees or reviews files outside their Drive access.
-- AC1: Submitter, reviewer and approver must each have Drive access to the client folder.
-- AC2: Access is checked at intake, file fetch, dashboard view and output write.
-- AC3: Denied attempts are logged and the user gets a clear message.
-- AC4: The Gate never creates share links or shares externally.
-- AC5: Disabling a Google account removes Gate access too.
-
-### US-14 Always-on service
-As a partner, I need the Gate to work at any hour.
-- AC1: Submissions made while the server is down are processed after recovery, with none lost.
-- AC2: Admins are alerted within 10 minutes of any intake or processing failure.
-- AC3: The dashboard shows degraded-service banners (Drive, mail, OCR).
-- AC4: Monthly availability of 99.5 percent or better.
-
-### US-15 Outputs
-As a junior or senior, I get consistent outputs for each review.
-- AC1: Outputs O1 to O6 as in `OCR_PIPELINE.md` Section 11, named by ticket and round, in the client's `GateOutput` folder.
-- AC2: A gate certificate is created on final approval listing rounds, rule version, file hashes and approvers.
-
-## 8. Functional requirements
-
-| ID | Requirement | Priority |
-|----|-------------|----------|
-| FR-01 | Poll mailbox at fixed interval (default 30s), process unseen mail exactly once | Must |
-| FR-02 | Parse hashtag, client code, ticket ID, attachments | Must |
-| FR-03 | Validate sender against allow-list and mail authentication results | Must |
-| FR-04 | Convert any supported file into a structured submission (Excel template, native PDF, OCR) with source evidence and confidence per field | Must |
-| FR-05 | Run versioned rule set, produce findings with severity | Must |
-| FR-06 | Send threaded reply with findings (plain text and HTML) | Must |
-| FR-07 | Maintain ticket state machine and rounds | Must |
-| FR-08 | Approval flow driven by approval matrix | Must |
-| FR-09 | Audit log of every state change, rule version, user action | Must |
-| FR-10 | Dashboard with login, roles, two-factor authentication | Must |
-| FR-11 | Rule dry run | Should |
-| FR-12 | Diff of findings between rounds | Should |
-| FR-13 | Deadline reminders (for example VAT due soon) as Info findings | Should |
-| FR-14 | Escalation reminders for tickets idle beyond SLA | Should |
-| FR-15 | CSV export of reports and tickets | Should |
-| FR-16 | Nepali (BS) and AD dates stored and shown | Must |
-| FR-17 | Template download links in every error reply for wrong format | Should |
-| FR-18 | Poll Google Drive changes every 30 seconds with a persisted page token | Must |
-| FR-19 | Enforce Drive access for submitter, reviewer and approver at every step | Must |
-| FR-20 | Pin Drive file revision and checksum per round | Must |
-| FR-21 | Antivirus scan and file safety checks before any parsing | Must |
-| FR-22 | OCR with preprocessing in a sandboxed worker, English and Nepali | Must |
-| FR-23 | Rule-based document classification and Unrouted queue | Must |
-| FR-24 | Verification screen with edit audit | Must |
-| FR-25 | History store fed only by approved work, plus resumable legacy backfill | Must |
-| FR-26 | History-based checks with evidence and learning mode | Must |
-| FR-27 | Waivers with reason, expiry and audit | Should |
-| FR-28 | Output generation O1 to O6 to Drive | Must |
-| FR-29 | Heartbeat, alerts, daily digest and status banners | Must |
-| FR-30 | Accuracy corpus run in CI for OCR and extraction | Must |
-
-## 9. Success metrics (measured during pilot)
+## 8. Success Metrics (Pilot)
 
 | Metric | Target |
-|--------|--------|
-| First-pass rate on `#bill` | Rises each month, 60 percent or higher by month 3 |
-| Average rounds per ticket | 2 or lower by month 3 |
-| Billing errors found after approval (by client or IRD) | Zero |
-| Intake to first reply (up to 10 pages), 95th percentile | 5 minutes or less |
-| OCR field accuracy on the corpus | Targets in `OCR_PIPELINE.md` Section 14 |
-| History finding false-alarm rate (calibrated rules) | 20 percent or lower |
-| Monthly availability | 99.5 percent or higher |
-| Senior review time per ticket | Down 30 percent from baseline |
-| Duplicate or lost mails | Zero |
+|---|---|
+| Duplicate task claims (two staff doing same daily task) | **Zero** |
+| Admin visibility latency for staff actions | ≤ 5 seconds via Realtime |
+| First-pass rate on `#bill` | ≥ 60% by month 3 |
+| Average rounds per ticket | ≤ 2 by month 3 |
+| Billing errors found after approval | Zero |
+| Local Excel `#bill` rule check time | < 2 seconds |
+| OCR field accuracy (200+ doc corpus) | Per `OCR_PIPELINE.md §14` |
+| History false-alarm rate (calibrated) | ≤ 20% |
+| `.exe` cold startup time (without OCR load) | ≤ 4 seconds |
 
-## 10. Input contract (key design choice)
+## 9. Open Decisions to Confirm
 
-Two paths produce the same typed `Submission`, so rules do not care about the source:
-
-1. **Structured path (preferred):** the official Excel template per gate. Fastest, most accurate, no verification needed.
-2. **Document path:** any PDF, scan, photo or Word file, read with OCR and extraction, with confidence scores and human verification where needed.
-
-Juniors are encouraged to use the template, and reports show how often each path is used and how often each needs verification.
-
-## 11. Non-functional requirements
-
-- Reliability: no lost or double-processed mail. Replies are idempotent.
-- Availability: 24/7 with a 99.5 percent monthly target. Recovery from a server failure within 4 hours using backups (`OPERATIONS.md`).
-- Security: allow-listed senders, 2FA for dashboard, encrypted backups, no client data in logs.
-- Auditability: every ticket reproducible from stored inputs, rule version and findings.
-- Usability: reply readable on a phone in plain text.
-- Localization: Nepali Unicode safe. BS and AD dates.
-
-## 12. Assumptions and dependencies
-
-- Firm has an email domain and can create a dedicated mailbox with IMAP and SMTP access.
-- Firm uses Google Workspace with a Shared Drive per `DRIVE_INTEGRATION.md`, and admin rights to configure the service account.
-- A labelled sample of at least 200 real documents is available for the OCR accuracy programme.
-- Partners accept local Tesseract OCR under the firm's definition of no AI.
-- Seniors commit time to write and review the first rule set.
-- Server, UPS and two internet lines are provided (see office plan document).
-- Tax parameters (rates, thresholds, deadlines) are confirmed against current official notices before go-live.
-
-## 13. Risks
-
-| Risk | Mitigation |
-|------|------------|
-| Poor scans or photos give wrong values | Confidence scoring, verification screen, image-quality tips, accuracy corpus |
-| Junior edits OCR values to pass the gate | Edit audit, senior edit panel, highlight edits that flip a rule |
-| History produces noisy alerts | Learning mode, false-alarm tracking, waivers |
-| Drive access misconfigured | Group-based access, quarterly access review report |
-| Rules wrong or outdated | Versioning, senior approval, yearly refresh, golden tests |
-| Over-trust in the Gate | Senior review remains mandatory |
-| Mailbox provider limits or blocks | Use a dedicated mailbox, rate limits, fallback to dashboard upload |
-| Email loops | Ignore auto-generated mail, never reply to own address, per-ticket reply cap |
-
-## 14. Release plan
-
-1. Internal alpha: developers and one senior, fixture data only.
-2. Pilot: `#bill` with 2 juniors and 3 clients for one month.
-3. Firm-wide `#bill`, then add gates one at a time, each after golden tests pass and a senior signs off.
-
-## 15. Open questions
-
-1. Approval matrix thresholds and who counts as manager versus partner.
-2. Do some clients need client-specific invoice formats or series?
-3. Should the dashboard allow direct file upload as a fallback to email in MVP?
-4. Retention period for tickets and attachments.
+1. **Non-owner visibility of task details:** When Staff B sees a task assigned/picked by Staff A, should Staff B see the **full task title + client code**, or hide sensitive client names for clients Staff B isn't on (e.g., show `Client-Masked` + `Picked by: Staff A`)? Default in v0.3 spec: show task title, code, gate, status, and assignee name to all active staff; restrict attached client documents by Drive/client team ACL.
+2. **Master task recurrence timezone:** Confirm Daily Task auto-generation runs on **Asia/Kathmandu** (`UTC+05:45`) calendar date and skips Saturdays / public holidays (configurable).
+3. **Tax & approval thresholds:** Confirm all `CONFIRM` parameters in `rules/params/fy_2083_84.yaml` and `rules/approval_matrix.yaml` before pilot (`M9`).
+4. **OpenRouter data policy:** Partners confirm whether sending even redacted error summaries to OpenRouter `:free` models is permitted for client work.

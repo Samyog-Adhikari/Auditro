@@ -1,260 +1,228 @@
-# Architecture: Quality Review Gate
+# ARCHITECTURE: Auditro Desktop Application (`.exe`)
 
-Version 0.2 | Style: modular monolith (one Flask codebase, separate worker processes)
+Version 0.3 | Style: **Thick-client modular Python desktop app (`PySide6` `.exe`) + Supabase BaaS + optional single-PC `n8n`**
 
-## 1. Why a modular monolith
+## 1. Why This Architecture
 
-A small team, a single office server, and a need for reliability over scale. One codebase with clear internal modules is easier to build, test, back up and operate than microservices. Boundaries between modules are kept clean so any module can be split out later if needed.
+For a small accounting practice running on Windows laptops with **no Docker, no Redis, no Celery, no SQLite, and no local Ollama**:
 
-## 2. System context
+- **Zero server to maintain for UI:** Every staff laptop runs the installed `auditro.exe` (PySide6). Pure Python rules, Excel/PDF parsing, local Tesseract OCR, and report generation run right on the laptop CPU.
+- **One shared source of truth:** **Supabase (PostgreSQL + Auth + RLS + Realtime)** holds users, clients, **Master & Daily Task Lists**, tickets, rounds, findings, history, approvals, and the append-only **Admin Activity Log**.
+- **Safe secret boundary:** Staff `.exe` files only contain the public Supabase URL + `anon` key. Per-user Supabase login + Row-Level Security (RLS) controls what each user can read or write.
+- **Zero duplicate polling:** If 24/7 email/Drive automation is wanted, **one** free native `n8n` instance runs on one always-on PC and pushes intake records into Supabase — laptops never poll IMAP or Drive independently.
+- **Zero local LLM overhead:** Optional **OpenRouter free API** runs strictly as a PII-redacted advisory helper using each user's own key in Windows Credential Manager (`keyring`).
+
+## 2. System Context
 
 ```mermaid
 flowchart LR
-    J[Junior staff] -- email #tag + files --> M[(Gate mailbox\nIMAP/SMTP)]
-    J -- drop files --> GD[(Google Drive\nShared Drive)]
-    M <--> G[Gate Service\nFlask + Workers]
-    GD <--> G
-    G <--> DB[(PostgreSQL)]
-    G <--> R[(Redis)]
-    G --> FC[(Encrypted working\ncopies)]
-    S[Senior / Manager / Partner] -- browser, Google sign-in --> G
-    G -- replies + notifications --> M
-    G -- outputs --> GD
-    W[Wiki] -. rule references .-> G
-    V[Vaultwarden] -. holds service account key,\nmailbox and DB secrets .-> G
+    subgraph Laptops["Staff & Admin Windows Laptops"]
+      EXE["auditro.exe\nPySide6 + Rule Engine + OCR\n(anon key + user JWT only)"]
+      KR["Windows Credential Manager\n(session + optional OpenRouter key)"]
+      TS["Local Tesseract 5\n(eng + nep, offline)"]
+      EXE <--> KR
+      EXE <--> TS
+    end
+
+    EXE <-->|"HTTPS (Auth, PostgREST, RPC, Realtime)"| SB[("Supabase\nPostgreSQL + Auth + RLS + Realtime")]
+    EXE <-->|"optional redacted HTTPS\n(advisory Info only)"| OR["OpenRouter Free API\n(:free models)"]
+    EXE <-->|"OAuth / local Drive sync\n(outputs & docs)"| GD[("Google Drive\nShared Drive")]
+
+    subgraph AutomationPC["Optional 1 Always-On PC (No Docker)"]
+      N8N["n8n (native npm)\nMail/Drive triggers & replies"]
+    end
+
+    MB[("Gate Mailbox\nIMAP / SMTP")] <--> N8N
+    GD <--> N8N
+    N8N -->|"service_role key\n(stays on this 1 PC)"| SB
 ```
 
-## 3. Containers (runtime processes)
+## 3. Runtime Components (No Docker, No Redis, No SQLite, No Ollama)
+
+| Component | Where it runs | Responsibility | Secrets held |
+|---|---|---|---|
+| `auditro.exe` | Each staff & admin Windows laptop | Login, Master/Daily Task Lists, atomic Pick/Assign, Admin Activity Monitor, drag-drop Gate checker, OCR verification overlay, approvals, reports, `O2`–`O6` PDF/XLSX generation | Public Supabase URL + `anon` key only (+ user's own token & optional OpenRouter key in `keyring`) |
+| **Supabase Cloud** | Managed PostgreSQL | System of record, Auth, RLS policies, atomic RPCs (`claim_task`, `approve_ticket`, `next_ticket_no`), immutable `activity_log` trigger, Realtime change broadcasts | Managed by Supabase |
+| **Tesseract 5 + OpenCV** | Bundled `--onedir` (or local install) with `.exe` | Offline OCR (`eng` + `nep`), image deskew/threshold/perspective, PDF rasterization | None |
+| **n8n** *(optional)* | **1** always-on office PC (`npm install -g n8n`) | 24/7 IMAP/SMTP polling & threaded replies (`O1`), Google Drive `Inbox/` watcher, daily task auto-generation schedule, SLA reminders/Telegram alerts | Mailbox creds, Google SA key, Supabase `service_role` key (never distributed to staff laptops) |
+| **OpenRouter** *(optional)* | Cloud API (`:free` models) | Advisory-only plain-English summary, reply draft, `Unrouted` gate suggestion (PII-redacted) | Per-user free API key in `keyring` |
+| **Google Drive** | Google Workspace Shared Drive | Source documents, `GateOutput/`, `Approved/`, `Archive/` | Per-user OAuth or `n8n` SA key |
+
+## 4. Internal Modules (Inside `src/auditro/`)
+
+Strict dependency rule: **lower modules never import higher ones.** `rules/`, `utils/`, `ingest/`, `extract/`, and `outputs/` know **nothing** about PySide6 or Supabase — they stay 100% pure Python and unit-testable (and reusable as a headless CLI or `.exe` subcommand).
 
 ```mermaid
 flowchart TB
-    subgraph Host[Office server - Docker Compose, 24/7]
-      P[Caddy proxy\nHTTPS, LAN/VPN only]
-      WEB[web: Gunicorn + Flask\ndashboard, API, verification UI]
-      WK[worker: Celery\nmail, drive, rules, notify queues]
-      OW[ocr-worker: Celery\nsandboxed, no network, limits]
-      AV[clamav]
-      BT[beat: scheduler]
-      PG[(PostgreSQL 16)]
-      RD[(Redis 7)]
-      FS[(Encrypted volume\nworking copies)]
-      BK[backup: restic + pg_dump]
-    end
-    P --> WEB
-    WEB --> PG
-    WK --> PG
-    WK --> RD
-    WK --> AV
-    WK --> FS
-    OW --> FS
-    OW --> RD
-    BT --> RD
-    BK --> PG
-    WK <--> MB[(Mailbox)]
-    WK <--> GA[(Google Drive API)]
-    HB[External heartbeat monitor] -.-> WK
+    UI["ui/\nPySide6 Windows, Views, Dialogs,\nBBox Verification Canvas, Workers"]
+    SV["services/\nTaskService, TicketService, ActivityService,\nApprovalService, ClientService, AIAdvisorService"]
+    SB["data/\nSupabaseClient, AuthStore (keyring),\nRealtimeListener, Repositories"]
+    CORE["core/\nconfig, logging (PII-redacted),\nexceptions, state_machine, pii_redactor"]
+    AUTO["pipeline/\nsafety, ocr, ingest, extract,\noutputs (O2-O6), history_stats"]
+    RU["rules/\nloader, models, engine, checks\n(100% pure, Decimal only)"]
+    UT["utils/\nmoney, dates_bs, words_np, hashing"]
+
+    UI --> SV
+    UI --> AUTO
+    SV --> SB
+    SV --> CORE
+    SV --> RU
+    SV --> AUTO
+    AUTO --> RU
+    AUTO --> UT
+    RU --> UT
+    SB --> CORE
 ```
 
-| Container | Responsibility |
-|-----------|----------------|
-| proxy | TLS, only service exposed (LAN or VPN) |
-| web | Dashboard, REST API, Google sign-in, verification screen, rule dry run |
-| worker | Poll mail and Drive, access checks, fetch and pin files, security checks, extraction, rule runs, history, outputs, replies |
-| ocr-worker | Preprocessing and OCR only. No network, read-only root, CPU and memory limits |
-| clamav | Antivirus scanning service |
-| beat | Schedules mail poll, Drive poll, reminders, escalations, heartbeat, backfill |
-| postgres | System of record |
-| redis | Queues, locks, rate limiting |
-| backup | Encrypted backups and off-site sync |
+- **UI Threading Rule:** Never run Supabase HTTP calls, Tesseract OCR, PDF parsing, or OpenRouter calls on the PySide6 main GUI thread. Always dispatch through `QRunnable` / `QThreadPool` workers in `src/auditro/ui/workers.py` and emit Qt signals back to widgets.
 
-## 4. Internal modules (inside the Flask codebase)
-
-```mermaid
-flowchart LR
-    subgraph app
-      A[api]
-      D[dashboard + verification UI]
-      AU[auth\nGoogle OIDC, roles]
-      MA[mailio]
-      DR[drive\npoll, access, pin, write]
-      SEC[safety\nclamav, type checks]
-      OC[ocr\npreprocess, engine]
-      EX[extract\nclassify, profiles, confidence]
-      RE[rules\nloader, engine, checks]
-      HI[history\nstore, backfill, context]
-      TK[tickets\nstate machine, rounds]
-      AP[approvals]
-      CL[clients]
-      OU[outputs\nO1-O6 generators]
-      NT[notify]
-      AL[audit]
-      RP[reports]
-    end
-    MA --> SEC
-    DR --> SEC
-    SEC --> OC --> EX --> RE
-    HI --> RE
-    CL --> RE
-    RE --> TK
-    TK --> AP
-    TK --> OU --> DR
-    TK --> NT --> MA
-    TK --> AL
-    AP --> AL
-    DR --> AL
-    A --> TK
-    D --> TK
-    AU --> A
-    AU --> D
-    RP --> TK
-```
-
-Dependency rule: lower modules never import higher ones. `rules` knows nothing about email, Drive, OCR or HTTP. It takes a `Submission`, a `ClientContext` and a `HistoryContext` and returns `Finding` objects, so it is unit-testable without any service.
-
-## 5. Core flow: submit and review
+## 5. Core Flow A: Master Task List → Daily Task List → Exclusive Pick / Assign
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant J as Junior
-    participant IN as Mail / Drive intake
-    participant DR as Drive access check
-    participant SF as Safety + OCR + Extract
-    participant RE as Rule Engine + History
-    participant DB as PostgreSQL
-    participant S as Senior
+    participant A as Admin (.exe)
+    participant SB as Supabase (Postgres + RLS + Realtime)
+    participant S1 as Staff 1 (.exe)
+    participant S2 as Staff 2 (.exe)
 
-    J->>IN: Email #bill + files, or drop in Drive Inbox/bill
-    IN->>DB: Record intake (idempotent by Message-ID or Drive file + revision)
-    IN->>DR: Can submitter access this client folder and files?
-    DR-->>IN: allow or deny (denied is logged and replied)
-    IN->>DB: Create ticket + round, pin file revisions
-    IN->>SF: Fetch file, virus scan, type checks
-    SF->>SF: Native text or OCR, classify, extract, confidence
-    alt fields need verification
-        SF->>J: Link to verification screen
-        J->>DB: Confirm or correct values (audited)
+    A->>SB: Create Master Task (e.g. Monthly VAT — Client ACME)
+    SB-->>SB: Trigger writes activity_log (task.master_created)
+    A->>SB: Click "Generate Daily Tasks" for today (BS/AD)
+    SB-->>SB: RPC generate_daily_tasks(date) creates Open tasks (idempotent)
+    SB-->>S1: Realtime push: new Open daily task visible
+    SB-->>S2: Realtime push: new Open daily task visible
+
+    alt Admin assigns directly
+        A->>SB: RPC assign_task(task_id, staff_id=S1)
+        SB-->>SB: Sets assigned_to=S1, assignment_source='admin', logs activity
+    else Staff picks from Open Pool
+        S1->>SB: RPC claim_task(task_id) [WHERE assigned_to IS NULL]
+        S2->>SB: RPC claim_task(task_id) [clicks at same instant]
+        SB-->>S1: 200 OK (assigned_to=S1, assignment_source='self_pick')
+        SB-->>S2: 409 Conflict ("Already claimed by Staff 1")
     end
-    SF->>RE: Submission + client + history
-    RE-->>DB: Findings, rule version, status
-    DB->>J: Threaded reply + findings report, data workbook, annotated source in Drive
-    Note over J,RE: Resubmit creates a new round until no Blocker or Major
-    DB->>S: Gate passed, notify senior
-    S->>DB: Approve, return, or waive exceptions
-    DB->>J: Result in thread, certificate in Drive on final approval
-    DB->>DB: Approved data written to history
+
+    SB-->>A: Realtime: Task owned by S1 + Activity Monitor entry
+    SB-->>S2: Realtime: Card updates to "Picked by: Staff 1" (Pick button disabled)
 ```
 
-## 6. Ticket state machine
+### Task Visibility & Locking Rules
+- Every active staff member sees **all Daily Task rows** for the selected day with: `task_code`, `title`, `gate`, `priority`, `due_time`, `status`, **`assigned_to_name`**, and `assignment_source` (`admin` / `self_pick`).
+- **Confidential client protection:** When a user is not authorized for a client's files/Drive folder, the **task slot and owner name remain visible** (so nobody duplicates work), while attached client files, invoice data, and Drive links stay blocked by RLS/Drive ACL.
+- **Admin override:** Only `admin` / `manager` can reassign an already-picked task or forcibly release it back to Open (mandatory reason logged in `activity_log`).
+
+## 6. Core Flow B: Quality Review Gate (Inside `.exe` or via `n8n`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant J as Staff (.exe) or n8n
+    participant SF as Safety + Local OCR + Extract
+    participant RE as Pure Rule Engine + HistoryContext
+    participant SB as Supabase Postgres
+    participant OR as OpenRouter Free (Optional)
+    participant S as Senior (.exe)
+
+    J->>SF: Excel / PDF / Scan / Photo / Word
+    SF->>SF: Type check, magic bytes, zip/pixel guards, hash SHA-256
+    alt Scan / Photo / Scanned PDF
+        SF->>SF: OpenCV preprocess + local Tesseract 5 (eng+nep)
+    else Excel / Native PDF
+        SF->>SF: Direct openpyxl / pdfplumber extraction
+    end
+    alt Low confidence or missing required field
+        SF->>J: Open PySide6 Verification Overlay (zoom + bboxes)
+        J->>SB: Confirm / edit values (audited in extracted_fields + activity_log)
+    end
+    SF->>RE: Submission + ClientContext + HistoryContext
+    RE-->>J: Deterministic Findings (Blocker / Major / Minor / Info)
+    opt User enabled AI Advisory + has keyring key
+        J->>OR: PII-redacted finding codes / summary request
+        OR-->>J: Advisory Info note / draft reply (fallback silently on 429)
+    end
+    J->>SB: Save ticket round + findings + O2-O6 metadata + activity_log
+    SB-->>S: Realtime: GatePassed ticket appears in Review Queue
+    S->>SB: RPC approve_ticket / return_ticket / waive_finding
+    Note over S,SB: Final approval writes history_facts + activity_log atomically
+```
+
+## 7. Ticket & Daily Task State Machines
+
+### 7.1 Daily Task State Machine (`core/task_state_machine.py`)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Submitted
-    Submitted --> Rejected: no access, not allowed, bad input
-    Submitted --> Unrouted: no tag and classifier unsure
-    Unrouted --> Ingesting: submitter picks gate
-    Submitted --> Ingesting
-    Ingesting --> Unreadable: virus, corrupt, protected, no text after retries
-    Unreadable --> Submitted: resubmit (new round)
-    Ingesting --> Extracting
-    Extracting --> NeedsVerification: low confidence or missing required field
-    NeedsVerification --> AutoChecking: submitter verifies
-    Extracting --> AutoChecking
-    AutoChecking --> Returned: Blocker or Major found
-    AutoChecking --> GatePassed: none found
-    Returned --> Submitted: junior resubmits (new round)
-    GatePassed --> SeniorReview
-    SeniorReview --> ReturnedBySenior: senior returns
-    SeniorReview --> AwaitingFinalApproval: matrix needs more
-    SeniorReview --> Approved: matrix satisfied
-    ReturnedBySenior --> Submitted: junior resubmits (new round)
-    AwaitingFinalApproval --> ReturnedBySenior: approver returns
-    AwaitingFinalApproval --> Approved
-    Approved --> Released: junior confirms sent to client
-    Released --> [*]
-    Rejected --> [*]
-    Returned --> Cancelled: junior or senior cancels
+    [*] --> Open
+    Open --> Assigned: Admin assigns
+    Open --> Claimed: Staff self-picks (atomic)
+    Assigned --> InProgress: Assignee starts
+    Claimed --> InProgress: Assignee starts
+    Claimed --> Open: Assignee releases (reason)
+    Assigned --> Open: Admin unassigns (reason)
+    Claimed --> Open: Admin unassigns (reason)
+    Assigned --> Assigned: Admin reassigns (reason)
+    Claimed --> Assigned: Admin reassigns (reason)
+    InProgress --> WaitingReview: Linked ticket GatePassed / submitted
+    WaitingReview --> InProgress: Returned by Gate or Senior
+    WaitingReview --> Done: Approved / Completed
+    InProgress --> Done: Non-gate task completed
+    Open --> Cancelled: Admin cancels
+    Assigned --> Cancelled: Admin cancels
+    Done --> [*]
     Cancelled --> [*]
-    AutoChecking --> Error: repeated task failure
-    Error --> AutoChecking: admin requeues
 ```
 
-Transition rules live in one place (`tickets/state_machine.py`) as a table of allowed transitions with guard functions. Every transition writes an audit entry. Entering `Approved` writes the approved data to history in the same transaction.
+### 7.2 Gate Ticket State Machine (`core/state_machine.py`)
 
-## 7. Mail handling design
+Retains the proven deterministic states: `Submitted` → `Unrouted` / `Rejected` / `Ingesting` → `Unreadable` / `Extracting` → `NeedsVerification` → `AutoChecking` → `Returned` / `GatePassed` / `Error` → `SeniorReview` → `ReturnedBySenior` / `AwaitingFinalApproval` → `Approved` → `Released` / `Cancelled`.
 
-- **Single inbound mailbox**, folders: `INBOX`, `Processed`, `Rejected`, `Error`.
-- **Idempotency:** unique key is `(mailbox, UIDVALIDITY, UID)` plus `Message-ID`. A mail is recorded before processing. Reprocessing a recorded mail does nothing.
-- **Threading:** the outgoing reply sets `In-Reply-To` to the junior's Message-ID and `References` to the thread chain. Subject is `Re: <original subject> [QG-2083-0142]`.
-- **Linking a resubmission to its ticket:** order of preference is (1) ticket ID in subject, (2) `In-Reply-To` or `References` matching a stored message ID, (3) reject with instructions.
-- **Loop protection:** ignore mail with `Auto-Submitted`, `Precedence: bulk` or from the gate address. Cap replies per ticket per hour.
-- **Sender trust:** allow-list by address and require `Authentication-Results` to show DKIM or SPF pass where the provider supplies it.
+- Every transition is defined declaratively in one Python table with guard functions.
+- Transitions persisted to Supabase via RPCs that validate the current state, apply updates atomically, write `activity_log`, and (on `Approved`) write `history_facts` in the **same PostgreSQL transaction**.
 
-## 8. Rule engine design
+## 8. Rule Engine Design
 
-```mermaid
-flowchart LR
-    Y[YAML rule files\n+ params] --> L[Loader + Pydantic validation]
-    L --> C[Compiled RuleSet\nimmutable, versioned]
-    SUB[Submission\nstructured data] --> RUN[Runner]
-    CLI[ClientContext] --> RUN
-    C --> RUN
-    RUN --> CK[Check registry\nrequired, regex, arithmetic,\nsequence, lookup, custom]
-    CK --> F[Findings]
-```
+- Identical pure engine design: YAML rule files (`rules/<gate>/ruleset.yaml` + `rules/params/fy_2083_84.yaml`) loaded via `yaml.safe_load` + Pydantic v2 into an immutable `RuleSet`.
+- Pure & deterministic: zero Supabase, network, file, clock, or Qt imports inside `src/auditro/rules/`.
+- Money uses `Decimal` end-to-end. No `eval`, no `exec`, no AI inside rule evaluation.
+- Can run **locally inside `auditro.exe`** for instant feedback (even while checking drafts before uploading), then persist results to Supabase.
 
-- Rule sets are loaded at startup and on approved reload. The runner is pure and deterministic.
-- Checks are registered Python functions with typed parameters. The YAML refers to them by name. There is no `eval` and no user-supplied code execution.
-- Money uses `Decimal` end to end.
-- History is supplied as a read-only `HistoryContext` loaded before the run (invoice register, rate history, counterparties, waivers). The engine does no queries.
-- Every extracted value carries `confidence` and `source` metadata. Rules can require verified evidence (`RULES.md` Section 4.1).
+## 9. Optional `n8n` Automation Design (Single PC, No Docker)
 
-## 9. Data architecture (summary)
+Instead of embedding mail/Drive pollers inside every laptop's `.exe`:
+- Install n8n free Community Edition natively on **one** always-on PC (`npm install -g n8n`).
+- Workflows:
+  1. **Mail Intake:** IMAP trigger (`#bill` + `client:<CODE>`) → checks sender allow-list → inserts `mail_messages` + `tickets` + `daily_tasks` (optional) into Supabase → triggers reply after check.
+  2. **Drive Intake:** Google Drive trigger watching `Inbox/<gate>/` → checks access → logs pinned file ID/revision to Supabase.
+  3. **Daily Task Scheduler:** Cron at `08:00 Asia/Kathmandu` calling Supabase RPC `generate_daily_tasks(today)`.
+  4. **SLA & Reminders:** Checks overdue/idle `Daily Tasks` and `SeniorReview` tickets → sends email / Telegram alert.
+  5. **Threaded Reply (`O1`):** Watches Supabase webhook/table for checked rounds → sends properly threaded `In-Reply-To` / `References` email replies.
 
-Main aggregates: `clients`, `users`, `tickets` (with `rounds`, `submissions`, `findings`, `approvals`), `mail_messages`, `rule_sets` and `rule_versions` (metadata only; content in git), `audit_log`. Attachments stored on a volume, referenced by hash and path. Full schema in `TRD.md`.
-
-## 10. Deployment architecture
-
-- One host running Docker Compose, behind an online UPS.
-- Access only over office LAN or VPN (WireGuard or Tailscale). The proxy is not published to the public internet.
-- Outbound only to the mail provider (IMAP and SMTP over TLS) and Google APIs (HTTPS). The `ocr-worker` has no network at all.
-- Backups: nightly `pg_dump` and file-volume snapshot with restic to a second disk, weekly encrypted off-site copy. Restore drill every quarter.
-- Secrets (mailbox password, DB password, Flask secret key) provided as Docker secrets or an env file with strict permissions, and also stored in Vaultwarden.
-
-## 11. Cross-cutting concerns
+## 10. Security & Cross-Cutting Concerns
 
 | Concern | Approach |
-|---------|----------|
-| AuthN | Session login for dashboard (Flask-Login), Argon2 password hashes, TOTP 2FA |
-| AuthZ | Role-based: junior, senior, manager, partner, admin, plus Rule Approver permission |
-| Audit | Append-only table, no update or delete from the app role |
-| Logging | Structured JSON, correlation ID per mail and per request, no PII or amounts in logs |
-| Config | Environment variables plus validated settings object |
-| Time | Store UTC. Show Asia/Kathmandu. Store BS date where legally relevant |
-| Failure handling | Retries with backoff, dead-letter state `Error`, admin alert email |
-| Observability | `/health`, `/ready`, Prometheus metrics endpoint (optional), daily summary email to admin |
+|---|---|
+| AuthN | Supabase Auth (email/password or Google OAuth PKCE via system browser); tokens in Windows Credential Manager (`keyring`) |
+| AuthZ | Supabase **Row-Level Security (RLS)** on every table + UI role gating (`junior`, `senior`, `manager`, `partner`, `admin`, `can_approve_rules`) |
+| `.exe` Secrets | **Zero** `service_role` key, DB password, SA key, or mailbox password inside `.exe`; only public Supabase URL + `anon` key |
+| Audit / Admin Monitor | Append-only `activity_log` (Postgres trigger + RLS disallow `UPDATE`/`DELETE`) |
+| Optional AI Privacy | `core/pii_redactor.py` strips PAN, amounts, emails, phones, names before calling OpenRouter; user opt-in + per-user key in `keyring` |
+| Logging | Local rotating JSON log (`%LOCALAPPDATA%\Auditro\logs\`) with `correlation_id`; no PII, amounts, or tokens |
+| Time | Store UTC; show `Asia/Kathmandu` and Bikram Sambat (`YYYY-MM-DD BS`) |
+| File Safety | Validate magic bytes, reject `.xlsm`/macros/executables, zip/pixel bomb limits, optional Windows Defender CLI scan (`MpCmdRun.exe`) before parsing |
+| Updates | Versioned Inno Setup installer (`AuditroSetup-x.y.z.exe`) + GitHub Releases version check banner |
 
-## 12. Extension points
-
-- New gate: add `rules/<gate>/` rule files, `templates/<gate>.xlsx`, a parser in `ingest/parsers/`, and fixtures. No core change.
-- New check type: add a function and register it in `rules/checks/`.
-- New channel (for example Telegram or Viber notification): implement the `Notifier` interface.
-- Future optional local-AI helper: sits beside the engine as a separate advisory module that can only add Info findings, never decide pass or fail. Off by default.
-
-## 13. Architecture decision records (short)
+## 11. Architecture Decision Records (v0.3)
 
 | ADR | Decision | Reason |
-|-----|----------|--------|
-| 1 | Modular monolith | Small team, simple ops |
-| 2 | Any file in, Excel template preferred | OCR plus rule-based extraction with confidence, human verification as safety net |
-| 3 | Rules as versioned YAML in git | Reviewable, diffable, rollback, no code deploy to change a rule |
-| 4 | Pure rule engine | Testable, explainable, no side effects |
-| 5 | Celery and Redis | Mature, retries, scheduling |
-| 6 | Server-rendered dashboard with HTMX | No separate frontend build, fewer moving parts |
-| 7 | PostgreSQL | Transactions, constraints, JSONB for findings payloads |
-| 8 | Reply by email as primary channel | Zero training for juniors |
-| 9 | Google Drive as document store, Drive ACL as source of truth | Single permission model, no duplicate access lists |
-| 10 | Poll Drive and mail, no inbound webhooks | Server stays unexposed, restart resumes from stored tokens |
-| 11 | Local sandboxed Tesseract OCR | No data to vendors, deterministic, CPU only |
-| 12 | Statistics-based history checks (median, MAD, fuzzy match) | Explainable, no model training |
-| 13 | Only approved work becomes history | Prevents drafts and errors from polluting references |
+|---|---|---|
+| 1 | Windows Desktop `.exe` (`PySide6`) instead of Flask web app | Matches owner preference; native split-pane OCR viewer, drag-drop files, zero web server ops |
+| 2 | PyInstaller `--onedir` + Inno Setup installer | Fast launch, fewer AV false positives than `--onefile`, clean Tesseract bundling |
+| 3 | Supabase (`supabase-py` + `anon` key + RLS + Realtime) | No Docker, no SQLite, no local Postgres; live shared Master/Daily Task board with safe `.exe` security |
+| 4 | No Redis / No Celery | Self-use / small team scale; Supabase RPCs + Realtime + optional `n8n` replace queue brokers |
+| 5 | Atomic `claim_task` RPC + shared ownership visibility | Prevents duplicate work; every staff member immediately sees who picked/was assigned each task |
+| 6 | Single-PC native `n8n` for 24/7 mail/Drive glue | Prevents duplicate polling & keeps mail/Drive secrets off staff laptops |
+| 7 | No Ollama; optional PII-redacted OpenRouter `:free` API | Zero RAM/disk LLM footprint; AI stays advisory-only (`Info`/drafts), never decides pass/fail |
+| 8 | Local Tesseract 5 (`eng`+`nep`) | Offline, deterministic OCR for scans/photos |
+| 9 | Pure `rules/` engine with `Decimal` & YAML | Unit-testable, explainable, auditable, usable offline in `.exe` |
+| 10 | Immutable `activity_log` for Admin visibility | Admin sees every staff action in real time without ability to tamper |

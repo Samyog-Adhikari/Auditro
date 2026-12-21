@@ -67,7 +67,7 @@ Reference links open Drive files, and are shown only if the viewer has Drive acc
 Statistical findings are sometimes legitimate (a one-off project, a price change). A senior can **Accept exception** on a finding with a mandatory reason and an optional expiry. The exception is scoped to client, rule and key (for example item "Annual audit"). Rules:
 
 - A waiver never removes a Blocker for arithmetic or identity (PAN, totals). Only history-based Major, Minor and Info findings can be waived.
-- Waivers are audit logged and listed on a dashboard page for periodic review.
+- Waivers are audit logged and listed on the Waivers screen in the desktop app for periodic review.
 - A new price agreement should update the client service catalogue, not rely on repeated waivers.
 
 ## 7. Cold start and calibration
@@ -88,7 +88,7 @@ Statistical findings are sometimes legitimate (a one-off project, a price change
 ## 9. Privacy and access
 
 - History queries are scoped to one client. Cross-client comparison is off.
-- Any dashboard view of history evidence checks the viewer's Drive access to the client folder.
+- Any desktop app view of history evidence checks the viewer's Drive/client access.
 - Aggregate benchmarks across clients (for example typical rates) are not part of v0.2. Revisit only with partner approval.
 
 ## 10. Performance

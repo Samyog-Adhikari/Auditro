@@ -162,7 +162,7 @@ evidence_confidence: 0.93      # lowest confidence among values used (1.0 for te
 evidence: { page: 1, bbox: [0.70, 0.82, 0.95, 0.87], raw: "1,300.00" }
 references: []                 # history findings list approved records with Drive links
 ```
-Findings are sorted by severity, then by rule ID. In email, at most 25 findings are listed per round and the remainder is summarised as a count, with all findings visible on the dashboard.
+Findings are sorted by severity, then by rule ID. In email, at most 25 findings are listed per round and the remainder is summarised as a count, with all findings visible in the desktop app.
 
 ## 6. Severity definitions
 

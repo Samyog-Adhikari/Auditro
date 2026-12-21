@@ -1,59 +1,55 @@
-# Quality Review Gate: Project Documents
+# Auditro — Quality Review Gate & Task Workspace (Desktop `.exe`)
 
-Working documents for building the **Quality Review Gate**, the main feature of the office management system for a Nepal accounting and bookkeeping practice. Scope of this document set: the Gate only.
+Version 0.3 | Platform: **Windows Desktop Application (`.exe`)** | Stack: **Python 3.12 + PySide6 + Supabase + n8n + Tesseract 5 + OpenRouter (optional)**
 
-Mode: **no generative AI**. The Gate is a deterministic, rule-based engine. OCR runs locally with Tesseract (a classic character recogniser, offline, not generative). Source documents live in Google Drive with Drive's own access control. No file or text is sent to any AI or OCR vendor.
+Working documents for building **Auditro**, a Windows desktop application for a Nepal accounting and bookkeeping practice combining:
 
-## Reading order
+1. **Quality Review Gate** — deterministic, rule-based checking for `#bill` (and later `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`) with local Tesseract OCR, history comparison, approvals, and `O1`–`O6` outputs.
+2. **Master & Daily Task Management** — admin-managed Master Task List, Daily Task Board, admin assignment or staff self-picking with **exclusive locking & shared visibility** (once assigned or picked by one staff member, everyone sees who owns it and nobody can double-pick it).
+3. **Admin Activity Visibility** — append-only activity & audit log showing every staff action across tasks, tickets, OCR edits, waivers, and approvals in real time.
+
+## Hard Constraints (v0.3 Architecture)
+
+- **Windows Desktop `.exe`** packaged with **PyInstaller (`--onedir`) + Inno Setup**. No web server, no browser frontend, no Flask/Jinja2/HTMX/Next.js.
+- **No Docker.** All tools and dev workflows run natively on Windows/OS.
+- **No SQLite.** **Supabase (PostgreSQL + Auth + RLS + Realtime)** is the single database.
+- **No Redis and no Celery.** Supabase Realtime + Postgres RPC/triggers + optional **n8n** replace queues and schedulers.
+- **No Ollama.** Zero local LLM RAM/storage footprint.
+- **Free Optional AI via OpenRouter (`:free` models):** strictly **advisory-only** (`Info` notes, summaries, reply drafts, gate suggestions), **PII-redacted before sending**, using each user's own free key stored in Windows Credential Manager (`keyring`). All VAT/PAN/arithmetic/BS-date checks remain **100% deterministic Python `Decimal` rules**.
+- **Security in distributed `.exe`:** Staff `.exe` holds **ONLY** the Supabase project URL and public `anon` key. **Never** embed the Supabase `service_role` key, raw Postgres password, Google service account key, or mailbox password inside the `.exe`.
+
+## Reading Order
 
 | # | File | What it answers |
 |---|------|-----------------|
-| 1 | `PRD.md` | What are we building and why? Users, scope, user stories, acceptance criteria |
-| 2 | `ARCHITECTURE.md` | How is it shaped? Components, flows, state machine, deployment |
-| 3 | `TRD.md` | How exactly is it built? Stack, data model, API, pipelines, security, testing |
-| 4 | `RULES.md` | What does the Gate check? Rule format, check types, `#bill` rule set, history rules |
-| 5 | `OCR_PIPELINE.md` | How any file (PDF, image, Excel, Word) becomes checkable data, and what outputs are made |
-| 6 | `DRIVE_INTEGRATION.md` | How Google Drive is read and written, with access control |
-| 7 | `HISTORY_REFERENCE.md` | How reviews use past approved data |
-| 8 | `OPERATIONS.md` | How it runs 24/7 and recovers |
+| 1 | `PRD.md` | What are we building? Users, Master/Daily tasks, Gate workflows, user stories, acceptance criteria |
+| 2 | `ARCHITECTURE.md` | Desktop `.exe` + Supabase RLS + single-PC n8n architecture, flows, state machines, module boundaries |
+| 3 | `TRD.md` | Exact tech stack, repository layout, Supabase SQL schema & RLS/RPCs, PySide6 UI, PyInstaller packaging, testing |
+| 4 | `RULES.md` | Rule YAML format, check types, `#bill` rule set, history checks, approval matrix |
+| 5 | `OCR_PIPELINE.md` | Local Tesseract 5 pipeline (PDF, scan, photo, Excel, Word) and `O1`–`O6` outputs |
+| 6 | `DRIVE_INTEGRATION.md` | Google Drive Shared Drive folders, access checks, pinning, and n8n Drive watcher |
+| 7 | `HISTORY_REFERENCE.md` | Deterministic history checks against approved past data |
+| 8 | `OPERATIONS.md` | Running the `.exe`, Supabase backups/monitoring, single-PC n8n, releases, auto-update, runbooks |
 | 9 | `CONVENTIONS.md` | Engineering rules for humans and coding agents |
+| 10 | `TASK.md` | Milestone-by-milestone build plan (`M0` → `M10`) with frozen Core vs UI contracts |
+| 11 | `GITHUB.md` | Git commit message and staging rules |
 
-## One-paragraph summary
-
-A junior submits work by email (hashtag such as `#bill`) or by dropping files in the client's Drive `Inbox/<gate>` folder. The files can be PDFs, scans, phone photos, Excel, Word or Google Docs. The Gate checks the submitter may access the client's folder, runs security checks, reads the file (OCR when needed), identifies the document type, extracts fields with their confidence, and asks the submitter to verify any doubtful values. It then runs the versioned rule set against the data, the client master record and the client's approved history, and replies in the same thread with severity-ranked findings plus a findings report, extracted-data workbook and annotated source saved to Drive. The junior fixes and resubmits. When no Blocker or Major remains, the ticket goes to a senior, then to a manager or partner per the approval matrix. A gate certificate is produced on approval. Everything is audit logged. The service runs 24/7 and loses no submission during outages.
-
-## Build order (milestones)
+## Build Order (Milestones)
 
 | Milestone | Outcome | Done when |
 |-----------|---------|-----------|
-| M0 Skeleton | Repo, Docker Compose, Postgres, Redis, CI, health endpoint | `docker compose up` is healthy; CI green |
-| M1 Domain core | Users, clients, tickets, rounds, findings, audit, migrations, state machine | A ticket moves through states via API |
-| M2 Rule engine | Loader, validator, check types, runner, golden tests (structured input) | `#bill` rules run on fixtures with expected findings |
-| M3 OCR spike (start early, runs in parallel with M1 and M2) | Sandboxed OCR container, preprocessing, accuracy corpus, measured seconds per page | Accuracy report on 200+ real documents; real workload estimate |
-| M4 Intake and access | Mail poller, Drive poller, access checks, file pinning, ClamAV, working-copy store | Files from mail and Drive reach the pipeline only when the submitter has access |
-| M5 Extraction and verification | Classifier, profiles, field extraction, confidence, verification screen | Bill documents become a `Submission` with evidence, in accuracy targets or with verification |
-| M6 History | History store, backfill, history checks, waivers | Past approved data changes findings as specified |
-| M7 Review flow and outputs | Approvals, threaded replies, O1 to O6 outputs to Drive | Full lifecycle works by email, Drive and dashboard |
-| M8 Dashboard and 24/7 hardening | Queue, reports, monitoring, alerts, runbooks, backup drill | Failure drills pass (power loss, Google outage, mail outage) |
-| M9 Pilot | 2 juniors, 3 clients, 1 month on `#bill` | PRD metrics collected and reviewed |
-| M10 Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, senior sign-off |
+| M0 Skeleton & Packaging | Python 3.12 (`uv`), PySide6 shell, settings/keyring, PyInstaller smoke `.exe` | `auditro.exe` launches cleanly to Login window; CI green |
+| M1 Supabase Core, Auth & Admin Activity | Supabase SQL schema + RLS + Auth sign-in + immutable `activity_log` + Admin Activity Monitor | Staff sign in safely via `anon` key + RLS; admin sees live activity log |
+| M2 Master & Daily Task Lists | Master Task CRUD, Daily Task generation, assign & atomic self-pick with shared visibility + Realtime | Claiming a task locks it atomically; all other staff immediately see owner |
+| M3 Pure Rule Engine & `#bill` Rules | YAML loader, pure `Decimal` checks, `#bill` Excel template & golden tests | `#bill` rules pass all golden tests; ≥90% coverage on `rules/` |
+| M4 Local Bill Checker UI & `O2`–`O6` Outputs | Drag-and-drop local check screen in `.exe`, findings table, PDF/XLSX/annotated/certificate export | Staff can drop `#bill` Excel/PDF and export reports directly from `.exe` |
+| M5 OCR Pipeline & Verification Screen | Local Tesseract 5 (`eng`+`nep`), preprocessing, extraction, confidence, PySide6 bbox overlay | Scans/photos become verified `Submission` with edit audit |
+| M6 History, Waivers & Approvals | Immutable `history_facts`, `HIST-01`..`13`, waivers, approval matrix | Approved tickets write history atomically; multi-step approvals enforced |
+| M7 n8n Automation Glue & Drive Intake | Single-PC native n8n workflows for IMAP/SMTP & Google Drive + Drive ACL checks | Email & Drive drops create Supabase tickets and send threaded replies |
+| M8 Optional OpenRouter AI Helper | PII-redacted advisory helper (`Info` summary, reply draft, gate suggestion) using `keyring` | Works gracefully on 429/offline; never modifies pass/fail |
+| M9 Packaging, Auto-Update & Pilot | Inno Setup installer, release checklist, backup/restore drill, pilot with staff & clients | Installer works on clean Windows laptops; pilot metrics reviewed |
+| M10 Additional Gates Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, and senior sign-off |
 
-## Decisions already made
+## Note on Previous Web Prototype
 
-- Python 3.12 and Flask 3 (application factory and blueprints); PostgreSQL 16; Celery with Redis.
-- OCR: Tesseract 5 (English and Nepali) with OpenCV preprocessing, local and sandboxed.
-- Any supported file type is accepted. The official Excel template remains the fastest, most accurate path.
-- Google Drive (Shared Drive) is the document store. Drive permissions are the source of truth for who can see client files.
-- Rules are YAML in git, validated, approved by a senior. Tax values live in dated parameter files.
-- Reviews use approved history for the same client only.
-- Replies go in the same email thread. Outputs are saved to Drive.
-
-## Open items (owner decisions needed)
-
-1. Partners confirm that local Tesseract OCR is acceptable under "no AI" (`OCR_PIPELINE.md` Section 1).
-2. Confirm Google Workspace and Shared Drive, and whether domain-wide delegation is allowed (`DRIVE_INTEGRATION.md` Section 5).
-3. Accept that source documents stay in Google Drive and decide retention of OCR text on the server (`DRIVE_INTEGRATION.md` Section 13).
-4. Approval matrix thresholds (`RULES.md` Section 9).
-5. Tax parameters marked `CONFIRM` verified against official IRD sources (`RULES.md` Section 7).
-6. Server size after the OCR spike; whether to fund a warm standby (`OPERATIONS.md` Sections 9 and 13).
-7. Mail provider and mailbox access method.
+The earlier Flask/Jinja2/HTMX web prototype (`M0`–`M1`) was removed during the pivot to this desktop `.exe` architecture. It remains recoverable in git history at commit `6c810a3` if reference is ever needed.

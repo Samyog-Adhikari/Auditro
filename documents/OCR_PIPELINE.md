@@ -6,7 +6,7 @@ Version 0.2 | Used by: `ARCHITECTURE.md` (ingest and extract modules), `TRD.md`,
 
 Juniors will send PDFs, scans, phone photos, Excel files and other formats. The Gate must read all of them, decide which module they belong to, extract structured data, run the rules and produce outputs, at any hour.
 
-1. **Local only.** OCR runs on the firm server in a sandboxed container with no network. No file or text goes to an OCR vendor or AI service.
+1. **Local only.** OCR runs locally on the staff laptop inside the `auditro.exe` worker thread using Tesseract 5. No document image or raw OCR text is sent to an external OCR vendor or generative AI service.
 2. **Deterministic.** Same file and same configuration give the same text and the same extraction. No generative model is used anywhere.
 3. **Evidence-carrying.** Every extracted value keeps its source: file, page, box coordinates, raw text and confidence.
 4. **Confidence-aware.** The Gate never pretends OCR is perfect. Low-confidence values are verified by a human before rules can fail or pass on them.
@@ -38,7 +38,7 @@ Limits (configurable): 25 MB per file, 50 pages per ticket, 100 megapixels per i
 ```mermaid
 flowchart TB
     A[File received\nmail or Drive] --> B[Fetch + pin\nhash, revision]
-    B --> C[Security checks\nClamAV, type, size, macros, bombs]
+    B --> C[Security checks\nWindows Defender CLI, magic bytes, size, macros, bombs]
     C -->|fail| X1[Reject + reply]
     C --> D[Normalise\nconvert, split pages, export Google docs]
     D --> E{Page has text layer?}
@@ -114,13 +114,13 @@ Classifier is keyword scoring, not machine learning:
 
 Nepali keywords must be reviewed with native-speaking staff. Keyword lists live in a parameter file, versioned like rules.
 
-Decision: top score at least the minimum and at least 1.5x the second score, else the file goes to the **Unrouted** queue. The submitter gets a reply (or a dashboard card) with the closest candidates and picks one.
+Decision: top score at least the minimum and at least 1.5x the second score, else the file goes to the **Unrouted** queue. The submitter sees a prompt in the desktop app (or email reply if submitted via `n8n`) with the closest candidates and picks one.
 
 ## 8. Field extraction
 
 Three strategies run in order and their candidates are scored:
 
-1. **Layout profile** for a known client or vendor: named zones (page, box as percent of page) per field. Created by a senior once from a sample (dashboard tool), then reused deterministically.
+1. **Layout profile** for a known client or vendor: named zones (page, box as percent of page) per field. Created by a senior once from a sample inside the desktop app, then reused deterministically.
 2. **Anchor and proximity rules:** find a label ("Invoice No", "Date", "मिति", "PAN", "Total") and take the value to the right or below, within distance limits.
 3. **Pattern search** over full text: PAN 9 digits, BS date patterns, amounts with lakh-style commas.
 
@@ -196,10 +196,10 @@ All outputs are named `<ticket>_R<round>_<type>.<ext>` and written to the client
 
 ## 13. Performance and isolation
 
-- Separate Celery queue `ocr` with its own worker container: no network, read-only root filesystem, non-root user, CPU and memory limits, per-task time limit.
-- Concurrency about half the CPU cores. Planning figure for sizing is 3 to 6 seconds per page per core, to be measured in the spike.
-- OCR results cached by file SHA-256.
-- Target: 10-page submission reaches first reply in 5 minutes or less (95th percentile) under normal load.
+- OCR runs in a background `QThreadPool` worker inside `auditro.exe` (keeping the UI responsive) with strict per-page timeouts (`OCR_PAGE_TIMEOUT_S`), pixel limits, and subprocess isolation (`CREATE_NO_WINDOW`).
+- Concurrency capped at half the CPU cores (or 2 workers max). Planning figure for sizing is 3 to 6 seconds per page per core, to be measured in the spike.
+- OCR results cached in Supabase `ocr_pages` by file SHA-256.
+- Target: 10-page submission completes local OCR in 1–2 minutes on a modern laptop.
 
 ## 14. Accuracy programme (mandatory before pilot)
 
@@ -213,4 +213,4 @@ If targets are not met for a capture type (for example dim phone photos), the Ga
 
 ## 15. Libraries
 
-`pytesseract` or direct Tesseract CLI, `ocrmypdf`, `pypdfium2` (rasterisation, permissive licence), `pdfplumber`, `opencv-python-headless`, `Pillow`, `pillow-heif`, `numpy`, `rapidfuzz`, `python-docx`, `openpyxl`, `reportlab`, `pypdf`, LibreOffice headless (sandbox only), ClamAV. Avoid AGPL libraries in the core unless the firm accepts the licence.
+`pytesseract` or direct Tesseract CLI, `ocrmypdf`, `pypdfium2` (rasterisation, permissive licence), `pdfplumber`, `opencv-python-headless`, `Pillow`, `pillow-heif`, `numpy`, `rapidfuzz`, `python-docx`, `openpyxl`, `reportlab`, `pypdf`, LibreOffice headless (optional for legacy `.doc`/`.xls`), Windows Defender CLI (`MpCmdRun.exe`). Avoid AGPL libraries in the core unless the firm accepts the licence.
