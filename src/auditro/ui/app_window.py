@@ -18,6 +18,32 @@ from PySide6.QtWidgets import (
 
 from auditro import __version__
 from auditro.core.config import Settings
+from auditro.data.client import SupabaseGateway
+from auditro.data.dtos import UserProfileDTO
+from auditro.data.repositories.activity_repo import ActivityRepository
+from auditro.data.repositories.client_repo import ClientRepository
+from auditro.data.repositories.rule_repo import RuleRepository
+from auditro.data.repositories.task_repo import TaskRepository
+from auditro.data.repositories.ticket_repo import TicketRepository
+from auditro.services.activity_service import ActivityService
+from auditro.services.approval_service import ApprovalService
+from auditro.services.client_service import ClientService
+from auditro.services.drive_service import DriveService
+from auditro.services.report_service import ReportService
+from auditro.services.rule_service import RuleService
+from auditro.services.task_service import TaskService
+from auditro.services.ticket_service import TicketService
+from auditro.ui.views.activity_view import ActivityView
+from auditro.ui.views.check_file_view import CheckFileView
+from auditro.ui.views.clients_view import ClientsView
+from auditro.ui.views.daily_tasks_view import DailyTasksView
+from auditro.ui.views.master_tasks_view import MasterTasksView
+from auditro.ui.views.reports_view import ReportsView
+from auditro.ui.views.rules_view import RulesView
+from auditro.ui.views.settings_view import SettingsView
+from auditro.ui.views.tickets_view import TicketsView
+from auditro.ui.views.verify_view import VerifyView
+from auditro.ui.views.waivers_view import WaiversView
 from auditro.ui.widgets.logo_widget import BrandLogoWidget
 from auditro.utils.dates_bs import ktm_today_ad_and_bs
 
@@ -207,3 +233,53 @@ class MainWindow(QMainWindow):
         """Update the bottom status bar connection text."""
         self.connection_label.setText(text)
         self.connection_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+
+    def bind_workspace(
+        self,
+        actor: UserProfileDTO,
+        *,
+        gateway: SupabaseGateway | None = None,
+    ) -> None:
+        """Instantiate and register all desktop views for the active user session."""
+        is_prod = self.settings.auditor_env == "prod"
+        rules_dir = self.settings.rules_dir
+        matrix_path = rules_dir / "approval_matrix.yaml"
+
+        ticket_repo = TicketRepository(gateway) if gateway else None
+        rule_repo = RuleRepository(gateway) if gateway else None
+
+        ticket_svc = TicketService(ticket_repo, rules_dir=rules_dir, production=is_prod)
+        rule_svc = RuleService(rule_repo, rules_dir=rules_dir)
+        approval_svc = ApprovalService(gateway, matrix_path=matrix_path)
+        report_svc = ReportService(gateway)
+        drive_svc = DriveService()
+
+        self.register_view("check_file", CheckFileView(ticket_svc, actor=actor))
+        self.register_view("tickets", TicketsView(ticket_svc, actor))
+        self.register_view("verify", VerifyView())
+        self.register_view("rules", RulesView(rule_svc, actor))
+        self.register_view("waivers", WaiversView(approval_svc))
+        self.register_view("reports", ReportsView(report_svc, actor))
+        self.register_view(
+            "settings",
+            SettingsView(self.settings, drive_service=drive_svc, actor=actor),
+        )
+
+        if gateway is not None:
+            task_svc = TaskService(TaskRepository(gateway))
+            activity_svc = ActivityService(ActivityRepository(gateway))
+            client_svc = ClientService(ClientRepository(gateway))
+            self.register_view("daily_tasks", DailyTasksView(task_svc, actor))
+            self.register_view("master_tasks", MasterTasksView(task_svc, actor))
+            self.register_view("activity", ActivityView(activity_svc, actor))
+            self.register_view("clients", ClientsView(client_svc, actor))
+            self.register_view(
+                "check_file",
+                CheckFileView(ticket_svc, client_service=client_svc, actor=actor),
+            )
+            self.set_connection_status(f"Supabase: Connected ({actor.email})")
+        else:
+            self.set_connection_status("Supabase: Offline / Local Gate Mode")
+
+        self.apply_role_visibility(actor.role, full_name=actor.full_name)
+        self.switch_view("daily_tasks" if gateway is not None else "check_file")

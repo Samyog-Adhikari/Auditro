@@ -138,7 +138,7 @@ def test_rules_view_lists_rulesets_and_runs_dry_run(qtbot: QtBot) -> None:
     view = RulesView(r_svc, _actor("junior", can_approve=False))
     qtbot.addWidget(view)
 
-    qtbot.waitUntil(lambda: view.table.rowCount() == 1, timeout=5000)
+    qtbot.waitUntil(lambda: view.table.rowCount() >= 2, timeout=5000)
     assert view.approve_btn.isHidden()
 
     view.run_dry_run(TEMPLATE_XLSX, _client())

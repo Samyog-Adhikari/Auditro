@@ -8,7 +8,9 @@ from pytestqt.qtbot import QtBot
 
 from auditro.core.config import Settings
 from auditro.core.exceptions import GateError
+from auditro.main import build_application
 from auditro.ui.app_window import MainWindow
+from auditro.ui.views.check_file_view import CheckFileView
 from auditro.ui.widgets.logo_widget import BrandLogoWidget, resolve_logo_path
 from auditro.ui.workers import TaskWorker
 
@@ -57,3 +59,12 @@ def test_task_worker_emits_finished_and_error(qtbot: QtBot) -> None:
     err_worker.signals.error.connect(lambda c, m: errors.append((c, m)))
     err_worker.run()
     assert errors == [("TEST_FAIL", "Simulated failure")]
+
+
+def test_build_application_binds_real_views_in_offline_mode(qtbot: QtBot) -> None:
+    settings = Settings(auditor_env="test", assets_dir=Path("assets"), rules_dir=Path("rules"))
+    _app, win = build_application(settings)
+    qtbot.addWidget(win)
+    idx = win.view_indices["check_file"]
+    assert isinstance(win.stack.widget(idx), CheckFileView)
+    assert "Offline" in win.connection_label.text()
