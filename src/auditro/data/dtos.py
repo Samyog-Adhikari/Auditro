@@ -130,3 +130,88 @@ class FindingDTO(BaseModel, frozen=True):
     status_vs_previous: Literal["new", "still_open", "resolved"] = "new"
     evidence_confidence: float = 1.0
     references: list[dict[str, object]] = Field(default_factory=list)
+
+
+TicketStatus = Literal[
+    "Submitted",
+    "Received",
+    "Parsed",
+    "NeedsVerification",
+    "Unrouted",
+    "Failed",
+    "ReadyForApproval",
+    "Approved",
+    "Returned",
+    "Released",
+]
+
+
+class TicketSummaryDTO(BaseModel, frozen=True):
+    """Ticket queue row summary."""
+
+    id: str
+    ticket_no: str
+    client_id: str | None = None
+    client_code: str | None = None
+    gate: str = "bill"
+    status: TicketStatus = "Submitted"
+    current_round: int = 1
+    submitted_by: str | None = None
+    submitted_by_name: str = ""
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class RoundDTO(BaseModel, frozen=True):
+    """Single submission/check round of a ticket."""
+
+    id: str
+    ticket_id: str
+    round_no: int
+    rule_set_version: str = "1.0.0"
+    passed: bool = False
+    blockers: int = 0
+    majors: int = 0
+    minors: int = 0
+    infos: int = 0
+    created_at: datetime | None = None
+
+
+class TicketDetailDTO(BaseModel, frozen=True):
+    """Full ticket view payload."""
+
+    ticket: TicketSummaryDTO
+    rounds: list[RoundDTO] = Field(default_factory=list)
+    findings: list[FindingDTO] = Field(default_factory=list)
+    outputs: list[dict[str, object]] = Field(default_factory=list)
+    approvals: list[dict[str, object]] = Field(default_factory=list)
+    ocr_edits: list[dict[str, object]] = Field(default_factory=list)
+
+
+class RuleSetSummaryDTO(BaseModel, frozen=True):
+    """Rule set metadata row."""
+
+    id: str = ""
+    gate: str
+    version: str
+    status: Literal["draft", "approved", "retired"] = "draft"
+    effective_from_bs: str = ""
+    rule_count: int = 0
+
+
+class CheckFileResultDTO(BaseModel, frozen=True):
+    """Local gate check result returned by TicketService.check_local_file."""
+
+    file_path: str
+    file_sha256: str
+    gate: str
+    client_code: str
+    rule_set_version: str
+    passed: bool
+    blockers: int
+    majors: int
+    minors: int
+    infos: int
+    findings: list[FindingDTO] = Field(default_factory=list)
+    submission_data: dict[str, object] | None = None
+

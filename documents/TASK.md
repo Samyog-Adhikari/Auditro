@@ -199,7 +199,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ### Milestone 4 — Local Gate Checker UI, Ticket Lifecycle & `O2`–`O6` Outputs (`M4`)
 > **Goal:** Staff can drag-and-drop a `#bill` Excel/native PDF in `auditro.exe`, run rules locally, save ticket rounds to Supabase, and export `O2`–`O6` PDF/XLSX files.
 
-- [ ] **M4-T1: Ticket State Machine, Safety Checks, `O2`–`O6` Generators & `TicketService` / `RuleService`**
+- [x] **M4-T1: Ticket State Machine, Safety Checks, `O2`–`O6` Generators & `TicketService` / `RuleService`**
   - **Owner:** Core / Services
   - **Depends On:** `M1-T2`, `M3-T2`
   - **Files:** `src/auditro/core/state_machine.py`, `src/auditro/pipeline/safety.py`, `src/auditro/pipeline/outputs/{findings_report.py,data_workbook.py,annotate.py,certificate.py}`, `src/auditro/data/repositories/{client_repo.py,ticket_repo.py,rule_repo.py}`, `src/auditro/services/{client_service.py,ticket_service.py,rule_service.py}`, `tests/unit/test_state_machine.py`, `tests/unit/test_outputs.py`
