@@ -249,7 +249,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** `hypothesis` order-invariance tests, `BILL-027..035` golden tests, and approval/waiver tests pass.
   - **Commit:** `feat(history): add HIST-01..13 checks, approval matrix, and report queries`
 
-- [ ] **M6-T2: Approvals Panel, Waivers Screen & Manager Reports UI (`PySide6`)**
+- [x] **M6-T2: Approvals Panel, Waivers Screen & Manager Reports UI (`PySide6`)**
   - **Owner:** Desktop UI (PySide6)
   - **Depends On:** `M4-T2`, `M6-T1`
   - **Files:** `src/auditro/ui/views/{waivers_view.py,reports_view.py}`, update `tickets_view.py` (Approve/Return/Release/Waive controls), `tests/ui/test_m6_review_reports_ui.py`
