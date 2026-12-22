@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
 from auditro.services.task_service import TaskService
+from auditro.ui.views.task_comments_dialog import TaskCommentsDialog
 from auditro.ui.workers import run_in_background
 from auditro.utils.dates_bs import ad_to_bs, ktm_today_ad_and_bs
 
@@ -328,6 +329,12 @@ class DailyTasksView(QWidget):
                 check_btn.clicked.connect(lambda _c=False, t=task: self.open_in_checker.emit(t))
                 action_layout.addWidget(check_btn)
 
+            if task.assigned_to == self.actor.id or self.actor.role in {"admin", "manager"}:
+                comments_btn = QPushButton("Comments")
+                comments_btn.setProperty("secondary", True)
+                comments_btn.clicked.connect(lambda _c=False, t=task: self._open_comments(t))
+                action_layout.addWidget(comments_btn)
+
             if (
                 task.assigned_to is not None
                 and task.status not in {"Done", "Cancelled"}
@@ -457,6 +464,11 @@ class DailyTasksView(QWidget):
             on_success=lambda _t: self.refresh(),
             on_error=self._show_warning,
         )
+
+    def _open_comments(self, task: DailyTaskDTO) -> None:
+        """Open append-only comments for an assigned task or manager-visible task."""
+        dialog = TaskCommentsDialog(self.task_service, self.actor, task, self)
+        dialog.exec()
 
     def _release_task(self, task: DailyTaskDTO) -> None:
         reason, ok = QInputDialog.getText(

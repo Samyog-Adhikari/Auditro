@@ -6,7 +6,7 @@ from typing import Any
 
 from auditro.core.exceptions import AccessDeniedError, GateError
 from auditro.core.task_state_machine import TaskTransitionContext, validate_task_transition
-from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
+from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, TaskCommentDTO, UserProfileDTO
 from auditro.data.repositories.task_repo import TaskRepository
 from auditro.utils.dates_bs import ad_to_bs
 
@@ -275,3 +275,34 @@ class TaskService:
             ),
         )
         return self.repo.transition_daily_task(task.id, to_status, note)
+
+    def list_task_comments(
+        self, actor: UserProfileDTO, task: DailyTaskDTO
+    ) -> list[TaskCommentDTO]:
+        """List comments for the task assignee or a manager, with RLS as the backstop."""
+        self._ensure_task_comment_access(actor, task)
+        return self.repo.list_task_comments(task.id)
+
+    def add_task_comment(
+        self, actor: UserProfileDTO, task: DailyTaskDTO, body: str
+    ) -> TaskCommentDTO:
+        """Append one non-empty, size-bounded comment to a Daily Task."""
+        self._ensure_task_comment_access(actor, task)
+        if not isinstance(body, str):
+            raise GateError("Task comment must be text.")
+        normalized = body.strip()
+        if not normalized:
+            raise GateError("Enter a comment before posting.")
+        if len(normalized) > 2000:
+            raise GateError("Task comments must be 2000 characters or fewer.")
+        if "\x00" in normalized:
+            raise GateError("Task comments cannot contain a null character.")
+        return self.repo.add_task_comment(task.id, normalized)
+
+    @staticmethod
+    def _ensure_task_comment_access(actor: UserProfileDTO, task: DailyTaskDTO) -> None:
+        """Allow active assignees and Admin/Manager roles to read or add comments."""
+        if not actor.is_active:
+            raise AccessDeniedError("Inactive users cannot access task comments.")
+        if actor.role not in {"admin", "manager"} and task.assigned_to != actor.id:
+            raise AccessDeniedError("Only the task assignee or a manager can access comments.")

@@ -273,4 +273,4 @@ sequenceDiagram
 - Compliance deadlines and pending-document requests are Supabase records scoped by client access. BS dates are explicit, and deadline schedules remain disabled until firm-approved values are supplied.
 - Batch checking is a coordinator over the same per-file pipeline with a maximum of 50 bills, per-file outcomes, cross-batch duplicate detection, and no duplicate ticket submission.
 - `QSystemTrayIcon`, `Ctrl+K`, and `QFileSystemWatcher` are desktop adapters over existing services. They do not bypass RLS or invoke rules on the GUI thread. Watch-folder arrival prompts a check and never submits automatically.
-- Task comments use the existing `task_comments` table. Timers use audited server records. Leave handover uses one row-locking RPC and an all-or-nothing activity trail.
+- Daily Task comments use the existing `task_comments` table with assignee/manager RLS, an append-only RPC, and body-free activity summaries. Timers use audited server records. Leave handover uses one row-locking RPC and an all-or-nothing activity trail.

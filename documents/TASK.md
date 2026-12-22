@@ -647,12 +647,12 @@ These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mai
   - **Done When:** Tray events open the authorized target screen, stay useful when Realtime reconnects, respect notification settings, and reveal no client PII or amounts.
   - **Commit:** `feat(ui): add desktop task and ticket notifications`
 
-- [ ] **M14-T11: Add Daily Task Comments**
+- [ ] **M14-T11: Add Daily Task Comments** *(local service, UI, RLS migration, and tests implemented; live validation pending)*
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M2-T2`, `M11-T2`
-  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/daily_tasks_view.py`
-  - **Details:** Use the existing `task_comments` table for timestamped author-attributed comments and append-only activity events.
-  - **Done When:** Authorized assignees/managers can read and add comments to a task while RLS blocks unauthorized tasks and comments cannot be edited/deleted from the client.
+  - **Files:** `src/auditro/data/{dtos.py,repositories/task_repo.py}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/{daily_tasks_view.py,task_comments_dialog.py}`, `supabase/migrations/0014_daily_task_comments.sql`, `tests/{unit/test_task_comments.py,ui/test_m2_tasks_ui.py,integration/test_task_comments_rpc.py}`
+  - **Details:** Add a keyboard-accessible Daily Task comments dialog backed by the existing `task_comments` table. Assignees and Admin/Manager roles can read/add comments. A server RPC writes author-attributed rows and append-only activity events; authenticated clients receive select-only table access, so comments cannot be edited/deleted directly. Activity summaries never include the comment body.
+  - **Done When:** Local service/UI tests pass; the assigned user can read/post, an unauthorized user is blocked by RLS/RPC guards, comments appear in KTM timestamps with escaped text, the activity log records the add action without comment content, and direct update/delete calls fail. Live Supabase verification remains pending until the owner applies migration `0014` in a dedicated test project.
   - **Commit:** `feat(tasks): add audited task comments`
 
 - [ ] **M14-T12: Add Global Search (`Ctrl+K`)**

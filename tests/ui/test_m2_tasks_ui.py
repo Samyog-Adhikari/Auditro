@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from PySide6.QtWidgets import QPushButton
 from pytestqt.qtbot import QtBot
 
 from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
@@ -70,6 +71,55 @@ def test_daily_tasks_shared_owner_visibility_and_tabs(qtbot: QtBot) -> None:
     assert view.table.rowCount() == 1
     view.set_scope("mine")
     assert view.table.rowCount() == 1
+
+
+def test_daily_task_comments_button_is_scoped_to_assignee_and_manager(qtbot: QtBot) -> None:
+    sita = UserProfileDTO(id="u1", email="sita@firm.com.np", full_name="Sita", role="junior")
+    admin = UserProfileDTO(id="u3", email="admin@firm.com.np", full_name="Admin", role="admin")
+    tasks = [
+        DailyTaskDTO(
+            id="mine",
+            task_code="DT-0004",
+            task_date_ad=date(2026, 12, 21),
+            task_date_bs="2083-09-06",
+            title="Assigned to Sita",
+            status="Claimed",
+            assigned_to="u1",
+        ),
+        DailyTaskDTO(
+            id="theirs",
+            task_code="DT-0005",
+            task_date_ad=date(2026, 12, 21),
+            task_date_bs="2083-09-06",
+            title="Assigned to Ram",
+            status="Claimed",
+            assigned_to="u2",
+        ),
+        DailyTaskDTO(
+            id="open",
+            task_code="DT-0006",
+            task_date_ad=date(2026, 12, 21),
+            task_date_bs="2083-09-06",
+            title="Open team task",
+            status="Open",
+        ),
+    ]
+    service = TaskService(repo=_StubRepo())  # type: ignore[arg-type]
+    staff_view = DailyTasksView(service, sita)
+    qtbot.addWidget(staff_view)
+    staff_view.set_items(tasks)
+    mine_buttons = staff_view.table.cellWidget(0, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    theirs_buttons = staff_view.table.cellWidget(1, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    open_buttons = staff_view.table.cellWidget(2, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    assert any(button.text() == "Comments" for button in mine_buttons)
+    assert all(button.text() != "Comments" for button in theirs_buttons)
+    assert all(button.text() != "Comments" for button in open_buttons)
+
+    manager_view = DailyTasksView(service, admin)
+    qtbot.addWidget(manager_view)
+    manager_view.set_items(tasks)
+    manager_buttons = manager_view.table.cellWidget(2, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    assert any(button.text() == "Comments" for button in manager_buttons)
 
 
 def test_master_tasks_permissions_and_rendering(qtbot: QtBot) -> None:

@@ -88,6 +88,17 @@ class DailyTaskDTO(BaseModel, frozen=True):
     notes: str | None = None
 
 
+class TaskCommentDTO(BaseModel, frozen=True):
+    """Append-only comment on a Daily Task."""
+
+    id: str
+    daily_task_id: str
+    author_id: str
+    author_name: str = "Staff member"
+    body: str
+    created_at: datetime
+
+
 class ClientDTO(BaseModel, frozen=True):
     """Client master summary."""
 
@@ -200,7 +211,7 @@ class IntakeRequestDTO(BaseModel, frozen=True):
     completed_at: datetime | None = None
 
 
-class ClaimedIntakeRequestDTO(IntakeRequestDTO):
+class ClaimedIntakeRequestDTO(IntakeRequestDTO, frozen=True):
     """Intake request with the worker-only claim lease token."""
 
     claim_token: str

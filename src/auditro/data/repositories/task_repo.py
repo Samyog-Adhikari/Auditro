@@ -6,7 +6,7 @@ from typing import Any
 
 from auditro.core.exceptions import GateError, TaskAlreadyClaimedError
 from auditro.data.client import SupabaseGateway
-from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
+from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, TaskCommentDTO, UserProfileDTO
 
 
 class TaskRepository:
@@ -152,10 +152,36 @@ class TaskRepository:
             raise GateError("Unexpected transition_daily_task response.")
         return self._parse_daily_row(row)
 
+    def list_task_comments(self, task_id: str) -> list[TaskCommentDTO]:
+        """Read comments allowed by the task_comments RLS policy."""
+        response = (
+            self.gateway.client.table("task_comments")
+            .select("*, profiles!task_comments_author_id_fkey(full_name)")
+            .eq("daily_task_id", task_id)
+            .order("created_at")
+            .execute()
+        )
+        rows: list[dict[str, Any]] = getattr(response, "data", None) or []
+        return [self._parse_comment(row) for row in rows]
+
+    def add_task_comment(self, task_id: str, body: str) -> TaskCommentDTO:
+        """Append a comment through the server-validated comment RPC."""
+        response = self.gateway.client.rpc(
+            "add_task_comment",
+            {"p_daily_task_id": task_id, "p_body": body},
+        ).execute()
+        data: Any = getattr(response, "data", None)
+        row = data[0] if isinstance(data, list) and data else data
+        if not isinstance(row, dict):
+            raise GateError("Unexpected add_task_comment response.")
+        return self._parse_comment(row)
+
     @staticmethod
     def _parse_master_row(row: dict[str, Any]) -> MasterTaskDTO:
         client_rel = row.get("clients")
         profile_rel = row.get("profiles")
+        raw_due_rule: object = row.get("due_rule")
+        due_rule = raw_due_rule if isinstance(raw_due_rule, dict) else {}
         return MasterTaskDTO(
             id=str(row["id"]),
             code=str(row["code"]),
@@ -166,7 +192,7 @@ class TaskRepository:
             gate=str(row.get("gate") or "general"),
             priority=row.get("priority", "medium"),
             recurrence=str(row.get("recurrence") or "none"),
-            due_rule=(row.get("due_rule") if isinstance(row.get("due_rule"), dict) else {}),
+            due_rule=due_rule,
             est_minutes=int(row.get("est_minutes") or 30),
             default_assignee_id=(
                 str(row["default_assignee_id"]) if row.get("default_assignee_id") else None
@@ -204,4 +230,20 @@ class TaskRepository:
             due_at=row.get("due_at"),
             ticket_id=str(row["ticket_id"]) if row.get("ticket_id") else None,
             notes=row.get("notes"),
+        )
+
+    @staticmethod
+    def _parse_comment(row: dict[str, Any]) -> TaskCommentDTO:
+        """Normalize a comment row and its optional author relation."""
+        profile_rel = row.get("profiles")
+        author_name = row.get("author_name")
+        if not author_name and isinstance(profile_rel, dict):
+            author_name = profile_rel.get("full_name")
+        return TaskCommentDTO(
+            id=str(row["id"]),
+            daily_task_id=str(row["daily_task_id"]),
+            author_id=str(row["author_id"]),
+            author_name=str(author_name or "Staff member"),
+            body=str(row["body"]),
+            created_at=row["created_at"],
         )

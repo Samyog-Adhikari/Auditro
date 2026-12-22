@@ -280,7 +280,7 @@ The local worker lives in `src/auditro/worker/` and uses `GateWorkerSettings`, a
 
 The M14-T4 Gmail path is defined in `n8n/mail_intake.json` and `n8n/threaded_reply.json`. The first workflow reads full Gmail messages, validates company-domain and Google Authentication-Results signals, and calls only `create_intake_request` and `bind_intake_mail_metadata`. The second claims one result using `claim_intake_reply`, replies to the stored Gmail thread, then calls `complete_intake_reply`. Migration `0013` stores immutable Gmail IDs and the leased reply outbox. The workflow body includes a stable request reference; after a send/database interruption, the next claim checks the thread for that marker and records the existing Gmail reply. Both workflows disable n8n execution-data saves and remain inactive until credentials and a dedicated mailbox/project are tested. Unauthenticated senders get no reply to prevent backscatter. Gmail auth-header trust and actual delivery remain owner-run validation items.
 
-M14-T1 through M14-T4 have local source definitions and local tests. Migrations `0010` through `0013`, RLS, realtime, Google Drive behavior, Gmail threading, credential assignment, and Windows automation supervision have not been verified against the owner project yet.
+M14-T1 through M14-T4 and M14-T11 have local source definitions and local tests. Migrations `0010` through `0014`, RLS, realtime, Google Drive behavior, Gmail threading, credential assignment, task-comment authorization, and Windows automation supervision have not been verified against the owner project yet.
 
 ### 9.2 Workspace Records and RPCs
 
@@ -290,13 +290,13 @@ M14-T1 through M14-T4 have local source definitions and local tests. Migrations 
 | `client_document_requests` | Requested document kind, client/period, owner, Gregorian due date, status, safe reminder draft, received document/ticket reference and activity audit. Display due dates in BS where shown to staff. |
 | `batch_runs`, `batch_items` | Batch owner, up to 50 file records, file hash, per-file status/result and duplicate references. Do not submit duplicate items. |
 | `task_time_entries` | Daily task, user, UTC start/stop, paused state and adjustment audit; enforce one active timer per user. |
-| `task_comments` | Existing table; add repository/service/UI use with append-only comments and task RLS. |
+| `task_comments` | Existing table; M14-T11 adds typed repository/service/UI use, assignee/manager RLS, and a server-only append RPC with body-free activity summaries. |
 
 Add a row-locking bulk handover RPC that previews/validates eligible assignments, applies all selected replacements atomically, and logs a reason and each changed task. Ticket round creation must use the same ticket ID and refuse final tickets. Notifications and `Ctrl+K` search are RLS-filtered views over existing tables, not privileged bypasses.
 
 ### 9.3 Desktop and Test Boundaries
 
-- Add UI-owned tray, global search, watch-folder, compliance calendar, document request, batch, task comments, timer, and handover screens/adapters under `src/auditro/ui/`. `QFileSystemWatcher` events are debounced and dispatched to `QThreadPool`; arrival never submits a ticket.
+- Add UI-owned tray, global search, watch-folder, compliance calendar, document request, batch, timer, and handover screens/adapters under `src/auditro/ui/`. M14-T11 adds the Daily Task comments dialog and assignee/manager access checks. `QFileSystemWatcher` events are debounced and dispatched to `QThreadPool`; arrival never submits a ticket.
 - Add service/repository DTO contracts before widgets. No UI code queries Supabase directly. Search by PAN is permitted only through existing client RLS and query text is excluded from logs.
 - Tests must cover email and app idempotency, forged/unknown senders, inactive users, wrong client folder/code, denied Drive access, unsupported files, duplicate rounds, NeedsVerification, approval separation, batch duplicates and partial failures, handover rollback, timer concurrency, and regressions for current tasks/tickets/approvals/history.
 - Live mail authentication, Drive ACL, Supabase RLS/Realtime, and clean automation-PC operation remain unverified until owner credentials and environment are supplied.
