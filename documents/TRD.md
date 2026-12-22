@@ -12,7 +12,7 @@ Version 0.3 | Implements `PRD.md` using the structure in `ARCHITECTURE.md`
 | Database / Auth / Realtime | **Supabase** (`supabase-py`, `httpx`, `realtime`) | Managed PostgreSQL + Auth + RLS + live task/activity updates. No SQLite, no Docker, no local DB |
 | Secrets on laptop | **`keyring`** (Windows Credential Manager) | Stores Supabase refresh tokens and optional per-user OpenRouter key securely |
 | Optional AI advisor | **`httpx`** → OpenRouter API (`:free` models) | Zero local RAM/storage (no Ollama); opt-in, PII-redacted, advisory `Info` only |
-| Optional automation | **n8n** (free self-hosted, `npm install -g n8n` on 1 PC) | Replaces Celery/Redis for 24/7 IMAP/SMTP, Google Drive watch, schedules, SLA alerts |
+| Optional automation | **n8n** (free self-hosted, `npm install -g n8n` on 1 PC) | Gmail mailbox intake/replies, Google Drive watch, schedules, SLA alerts |
 | Validation & rules | **Pydantic v2** + **PyYAML (`safe_load`)** | Single typed schema layer for settings, rules, submissions, DTOs, AI responses |
 | Money & Nepali dates | `decimal.Decimal` + **`nepali-datetime`** | Exact money math (`NUMERIC(18,2)`); BS/AD conversion |
 | Excel & Word | **`openpyxl`** + **`python-docx`** | Direct cell/named-range parsing (read-only), `.docx` tables |
@@ -265,17 +265,22 @@ class AdvisoryResponse(BaseModel):
 
 Coverage gates: **≥90%** on `rules/`, `core/state_machine.py`, `core/task_state_machine.py`, `utils/`; **≥80%** overall on `core/` + `services/`.
 
-## 9. Proposed M14 Data and Runtime Contracts (Phase 1)
+## 9. M14 Data and Runtime Contracts
 
-The Drive intake table and authorization contracts are implemented in migrations `0010` and `0011`. The headless worker and its server-only result/retry RPC are implemented locally in `src/auditro/worker/` and migration `0012`; live Supabase RLS, SQL execution, Google Drive access, and Windows supervision still need owner-project validation. PDF/photo OCR and the desktop verification handoff remain blocked on M13-T1, because the current shared `TicketService.check_local_file` supports XLSX only. Contracts in §9.2 and §9.3 remain planned and should be finalized in their task before each numbered migration is written.
+The Drive intake table and authorization contracts are implemented locally in migrations `0010` and `0011`. The headless worker and its server-only result/retry RPC are implemented in `src/auditro/worker/` and migration `0012`. M14-T4 adds Gmail metadata binding and a leased reply outbox in migration `0013`. Live Supabase RLS, SQL execution, Google Drive access, Gmail delivery, and Windows supervision still need owner-project validation. PDF/photo OCR and the desktop verification handoff remain blocked on M13-T1, because the current shared `TicketService.check_local_file` supports XLSX only. Contracts in §9.2 and §9.3 remain planned for their respective task IDs.
 
 ### 9.1 Drive Link Intake and Gate Worker
 
-Add a RLS-protected `intake_requests` table with: `id`, `channel` (`app`/`email`), unique `request_key`, unique email `message_id` when present, `actor_id`, verified sender email, requested gate/client code and resolved client ID, canonical Drive file ID, revision/checksum metadata, status, claim token/lease, attempts, safe error code, reply text, resulting ticket/round IDs, and timestamps. Never store raw file bytes, OAuth tokens, or unredacted email bodies in this row.
+The RLS-protected `intake_requests` table stores: `id`, `channel` (`app`/`email`), unique `request_key`, unique email `message_id` when present, `actor_id`, verified sender email, requested gate/client code and resolved client ID, canonical Drive file ID, revision/checksum metadata, status, claim token/lease, attempts, safe error code, reply text, resulting ticket/round IDs, and timestamps. Never store raw file bytes, OAuth tokens, or unredacted email bodies in this row.
 
-Add atomic `create_intake_request` and `claim_intake_request`/completion RPCs. Claims use row locks, a lease, attempt limits, and idempotency checks. App inserts use the signed-in JWT. The automation-PC worker uses its server credential; n8n may use the same PC-only credential only to call the narrow email-intake RPC. RLS allows staff to view only their own authorized request, while server-role access is limited to those automation processes on the single PC.
+Atomic `create_intake_request` and worker claim/completion RPCs use row locks, leases, attempt limits, and idempotency checks. App inserts use the signed-in JWT. The automation-PC worker uses its server credential; n8n uses the same PC-only credential only for the narrow email-intake, mail-binding, and reply-outbox RPCs. RLS allows staff to view only their own authorized request, while server-role access is limited to those automation processes on the single PC.
+
 
 The local worker lives in `src/auditro/worker/` and uses `GateWorkerSettings`, a keyring-backed Supabase worker credential, a Google service-account token provider, `WorkerIntakeRepository`, and the existing `DriveService`/`TicketService`. It downloads a Drive object only after active-profile, authenticated-company-email, client-membership, requested-code, and Drive-parent checks. It pins the source revision and MD5, verifies the downloaded bytes, calls the same `TicketService`/pure rule engine, and persists a ticket or new round plus safe reply text through the server-only atomic RPC in migration `0012`. The worker retries bounded transient failures under a lease. A pass sets `ReadyForApproval` and never approves the ticket. n8n must not use Execute Command and must not decide a gate result. The current bill pipeline accepts XLSX only; M13-T1 must complete multi-format OCR/extraction before scan verification can be connected end to end.
+
+The M14-T4 Gmail path is defined in `n8n/mail_intake.json` and `n8n/threaded_reply.json`. The first workflow reads full Gmail messages, validates company-domain and Google Authentication-Results signals, and calls only `create_intake_request` and `bind_intake_mail_metadata`. The second claims one result using `claim_intake_reply`, replies to the stored Gmail thread, then calls `complete_intake_reply`. Migration `0013` stores immutable Gmail IDs and the leased reply outbox. The workflow body includes a stable request reference; after a send/database interruption, the next claim checks the thread for that marker and records the existing Gmail reply. Both workflows disable n8n execution-data saves and remain inactive until credentials and a dedicated mailbox/project are tested. Unauthenticated senders get no reply to prevent backscatter. Gmail auth-header trust and actual delivery remain owner-run validation items.
+
+M14-T1 through M14-T4 have local source definitions and local tests. Migrations `0010` through `0013`, RLS, realtime, Google Drive behavior, Gmail threading, credential assignment, and Windows automation supervision have not been verified against the owner project yet.
 
 ### 9.2 Workspace Records and RPCs
 

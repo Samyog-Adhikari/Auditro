@@ -67,7 +67,7 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 - **Approvals Workflow** (approval matrix, no self-approval, atomic history write on `Approved`).
 - **Clients & Service Catalogue** CRUD + **Rules Viewer / Dry Run** screen.
 - **Reports & CSV Export** (first-pass rate, avg rounds, most-failed rules, time-in-state, staff task completion).
-- **Single-PC Optional n8n Workflows** for Gmail/IMAP + Google Drive polling and threaded replies (`O1`).
+- **Single-PC Optional n8n Workflows** for authenticated company Gmail intake and threaded replies (`O1`), plus Google Drive polling.
 - **Optional OpenRouter Free AI Helper** (per-user key in `keyring`, PII-redacted, advisory `Info` only).
 
 ### 6.2 Next (`M10`)

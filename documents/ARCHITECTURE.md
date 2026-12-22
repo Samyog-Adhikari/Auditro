@@ -44,7 +44,7 @@ flowchart LR
 | `auditro.exe` | Each staff & admin Windows laptop | Login, Master/Daily Task Lists, atomic Pick/Assign, Admin Activity Monitor, drag-drop Gate checker, OCR verification overlay, approvals, reports, `O2`–`O6` PDF/XLSX generation | Public Supabase URL + `anon` key only (+ user's own token & optional OpenRouter key in `keyring`) |
 | **Supabase Cloud** | Managed PostgreSQL | System of record, Auth, RLS policies, atomic RPCs (`claim_task`, `approve_ticket`, `next_ticket_no`), immutable `activity_log` trigger, Realtime change broadcasts | Managed by Supabase |
 | **Tesseract 5 + OpenCV** | Bundled `--onedir` (or local install) with `.exe` | Offline OCR (`eng` + `nep`), image deskew/threshold/perspective, PDF rasterization | None |
-| **n8n** *(optional)* | **1** always-on office PC (`npm install -g n8n`) | 24/7 IMAP/SMTP polling & threaded replies (`O1`), Google Drive `Inbox/` watcher, daily task auto-generation schedule, SLA reminders/Telegram alerts | Mailbox creds, Google SA key, Supabase `service_role` key (never distributed to staff laptops) |
+| **n8n** *(optional)* | **1** always-on office PC (`npm install -g n8n`) | Gmail intake and threaded replies (`O1`), Google Drive `Inbox/` watcher, daily task auto-generation schedule, SLA reminders/Telegram alerts | Google OAuth mailbox credential, Google SA key, Supabase `service_role` key (never distributed to staff laptops) |
 | **OpenRouter** *(optional)* | Cloud API (`:free` models) | Advisory-only plain-English summary, reply draft, `Unrouted` gate suggestion (PII-redacted) | Per-user free API key in `keyring` |
 | **Google Drive** | Google Workspace Shared Drive | Source documents, `GateOutput/`, `Approved/`, `Archive/` | Per-user OAuth or `n8n` SA key |
 
@@ -192,13 +192,13 @@ Retains the proven deterministic states: `Submitted` → `Unrouted` / `Rejected`
 Instead of embedding mail/Drive pollers inside every laptop's `.exe`:
 - Install n8n free Community Edition natively on **one** always-on PC (`npm install -g n8n`).
 - Workflows:
-  1. **Mail Intake:** IMAP trigger (`#<gate> client:<CODE>`) validates trusted company-mail authentication and inserts an idempotent intake request. The planned M14 Python worker checks the file and writes the ticket/round; n8n sends the saved reply in the original thread.
+  1. **Mail Intake:** Gmail trigger (`#bill client:<CODE>` in the current phase) validates company-domain and Google Authentication-Results signals, then inserts and binds one idempotent intake request. The M14 Python worker checks the file and writes the ticket/round; n8n sends the saved reply in the original thread through a leased outbox.
   2. **Drive Intake:** Google Drive trigger watching `Inbox/<gate>/` records an intake event and pinned file metadata; the shared Python services perform file validation and gate evaluation.
   3. **Daily Task Scheduler:** Cron at `08:00 Asia/Kathmandu` calling Supabase RPC `generate_daily_tasks(today)`.
   4. **SLA & Reminders:** Checks overdue/idle `Daily Tasks` and `SeniorReview` tickets → sends email / Telegram alert.
-  5. **Threaded Reply (`O1`):** Watches Supabase webhook/table for checked rounds → sends properly threaded `In-Reply-To` / `References` email replies.
+  5. **Threaded Reply (`O1`):** Claims a completed request from the durable Supabase outbox, uses Gmail Thread Reply against the stored thread/message IDs, and records the sent message ID. A stable request marker makes send retries idempotent.
 
-The checked-in mail/Drive workflow JSONs are starter templates and do not implement this complete gate path yet. M14-T1 through M14-T6 add and verify the intake table, authorization, worker, app path, and true threaded reply. n8n never downloads arbitrary URLs, invokes a shell command, or decides pass/fail.
+M14-T1 through M14-T4 now have local intake, authorization, worker, and Gmail workflow definitions. The Gmail workflows remain unvalidated against an n8n instance, mailbox, or Supabase project. n8n never downloads client files, invokes a shell command, or decides pass/fail; it only validates mail and orchestrates the shared Python worker/result path.
 
 ## 10. Security & Cross-Cutting Concerns
 

@@ -382,3 +382,115 @@ def test_worker_submission_is_idempotent_and_corrected_revision_opens_same_ticke
     assert second["ticket"]["status"] == "NeedsVerification"
     assert second["ticket"]["current_round"] == 2
     assert second["round_no"] == 2
+
+
+def test_gmail_reply_outbox_claim_and_completion_are_idempotent() -> None:
+    """The mail outbox binds one Gmail thread and records a reply only once."""
+    _, worker_client = _configured_clients()
+    request_id = str(uuid4())
+    gmail_thread_id = f"thread-{uuid4().hex}"
+    gmail_message_id = f"message-{uuid4().hex}"
+    rfc_message_id = f"<{request_id}@integration.test>"
+    created = _row(
+        worker_client.rpc(
+            "create_intake_request",
+            {
+                "p_channel": "email",
+                "p_request_key": f"gmail-outbox-{request_id}",
+                "p_message_id": rfc_message_id,
+                "p_sender_email": f"outbox-{request_id}@example.test",
+                "p_sender_authenticated": True,
+                "p_client_id": None,
+                "p_client_code": os.environ["AUDITOR_TEST_CLIENT_CODE"].upper(),
+                "p_gate": "bill",
+                "p_drive_file_id": f"outbox-file-{uuid4().hex}",
+            },
+        ).execute()
+    )
+    claimed_intake = _row(
+        worker_client.rpc(
+            "claim_intake_request",
+            {
+                "p_worker_id": "integration-test",
+                "p_lease_seconds": 120,
+                "p_request_id": created["id"],
+            },
+        ).execute()
+    )
+    worker_client.rpc(
+        "complete_intake_request",
+        {
+            "p_request_id": created["id"],
+            "p_claim_token": claimed_intake["claim_token"],
+            "p_status": "failed",
+            "p_safe_error_code": "integration_test",
+            "p_reply_text": "The test request was safely rejected.",
+            "p_ticket_id": None,
+            "p_round_id": None,
+            "p_resolved_client_id": None,
+            "p_file_metadata": {},
+        },
+    ).execute()
+
+    bound = _row(
+        worker_client.rpc(
+            "bind_intake_mail_metadata",
+            {
+                "p_request_id": created["id"],
+                "p_message_id": rfc_message_id,
+                "p_gmail_thread_id": gmail_thread_id,
+                "p_gmail_message_id": gmail_message_id,
+            },
+        ).execute()
+    )
+    assert bound["gmail_thread_id"] == gmail_thread_id
+    bound_again = _row(
+        worker_client.rpc(
+            "bind_intake_mail_metadata",
+            {
+                "p_request_id": created["id"],
+                "p_message_id": rfc_message_id,
+                "p_gmail_thread_id": gmail_thread_id,
+                "p_gmail_message_id": gmail_message_id,
+            },
+        ).execute()
+    )
+    assert bound_again["gmail_thread_id"] == gmail_thread_id
+    with pytest.raises(APIError):
+        worker_client.rpc(
+            "bind_intake_mail_metadata",
+            {
+                "p_request_id": created["id"],
+                "p_message_id": rfc_message_id,
+                "p_gmail_thread_id": f"changed-{gmail_thread_id}",
+                "p_gmail_message_id": gmail_message_id,
+            },
+        ).execute()
+
+    reply_claim = _row(
+        worker_client.rpc(
+            "claim_intake_reply",
+            {"p_worker_id": "integration-reply", "p_lease_seconds": 120},
+        ).execute()
+    )
+    assert reply_claim["claimed"] is True
+    assert reply_claim["request_id"] == created["id"]
+    assert reply_claim["gmail_message_id"] == gmail_message_id
+    unavailable = _row(
+        worker_client.rpc(
+            "claim_intake_reply",
+            {"p_worker_id": "integration-reply-2", "p_lease_seconds": 120},
+        ).execute()
+    )
+    assert unavailable["claimed"] is False
+
+    completion_args = {
+        "p_request_id": created["id"],
+        "p_claim_token": reply_claim["claim_token"],
+        "p_reply_message_id": f"reply-{uuid4().hex}",
+    }
+    completed = _row(worker_client.rpc("complete_intake_reply", completion_args).execute())
+    replayed = _row(worker_client.rpc("complete_intake_reply", completion_args).execute())
+    assert completed["sent"] is True
+    assert completed["replayed"] is False
+    assert replayed["replayed"] is True

@@ -63,12 +63,12 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 
 - If Google Drive is unreachable, local drag-and-drop checking inside `auditro.exe`, rule evaluation, and PDF/XLSX export continue working normally. Uploads queue or retry when the user clicks **Retry Drive Upload**.
 
-## 9. Planned M14 Drive Link Gate
+## 9. M14 Drive Link Gate (local implementation; live validation pending)
 
 ### 9.1 Accepted Channels
 
 - **Desktop:** signed-in staff paste a Drive link, choose an accessible client and gate, and preview the source metadata before checking. `DriveService` fetches through that user's Google OAuth identity and the result enters the existing `TicketService`.
-- **Email:** the subject is `#<gate> client:<CODE>` and the body contains a Google Drive link. n8n validates the mail event and inserts one idempotent `intake_requests` row. A headless Python worker on the single automation PC performs file validation and the gate check. n8n sends the saved reply in the original thread.
+- **Email:** for the current phase, the subject is `#bill client:<CODE>` and the plain-text body contains exactly one Google Drive link. The n8n Gmail workflow checks the first `Authentication-Results` header from Gmail, requires the company sender domain, a DMARC pass for that domain, and matching passing SPF or DKIM identity. It inserts one idempotent `intake_requests` row and binds the RFC/Gmail message and thread IDs. A headless Python worker on the single automation PC performs file validation and the gate check. A separate n8n outbox workflow sends the saved reply through Gmail Thread Reply.
 - Both paths are designed to use the same input safety, OCR/extraction, client service context, approved history, `#bill` rules, ticket/round persistence, verification flow, and approval matrix. The local worker currently supports XLSX through the shared `TicketService`; PDF/photo OCR and app-side field verification remain pending M13-T1. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
 
 ### 9.2 Required Authorization Checks
@@ -83,7 +83,9 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 ### 9.3 Idempotency and Responses
 
 - A unique request key uses channel identity plus normalized Drive file/revision and request context. Email `message_id` is unique. A lease-based worker claim permits retry after interruption without making duplicate tickets or rounds.
+- Gmail message and thread IDs are bound once by a service-only RPC. The reply outbox claims completed email requests under a separate lease. Each result reply contains a stable request reference; if Gmail accepted a send but n8n failed before recording it, the next run fetches the original thread, finds that reference, and records the existing Gmail message instead of sending another reply.
 - Corrected files make a new round on the same non-final ticket. Approved/released tickets reject resubmission. `NeedsVerification` opens the existing verification flow; pass does not equal approval.
 - Reply codes cover invalid link, no access, inactive/unknown staff, wrong client/folder, unsupported file, unsafe/corrupt source, needs verification, findings, and worker failure. The response contains only safe next steps and the ticket reference.
+- Authenticated malformed requests receive a short correction in their original thread. A Gmail-ID marker prevents a correction reply from being duplicated after a retry. Unauthenticated messages are marked read without a reply to prevent backscatter to forged sender addresses.
 - On user-authenticated app input, findings appear in the desktop review context. No public link is created, no source bytes are copied into email, and all reads/denials are auditable.
-- Local implementation status: migrations `0010`–`0012`, worker code, and local worker tests are present. The SQL has not been run against the owner Supabase project; live database, Google Drive, mailbox, and Windows supervision checks remain pending. Use `documents/OPERATIONS.md` for the owner test setup.
+- Local implementation status: migrations `0010`–`0013`, worker code, Gmail workflow JSON, and local worker/workflow tests are present. The SQL has not been run against the owner Supabase project, and n8n is not installed here. Live database, Google Drive, company-mail authentication, Gmail threading, and Windows supervision checks remain pending. The current email path supports `#bill` only and the worker supports XLSX only. Use `documents/OPERATIONS.md` for the owner test setup.

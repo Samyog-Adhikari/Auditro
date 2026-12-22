@@ -1,31 +1,42 @@
-# Native Single-PC `n8n` Workflows (Optional 24/7 Automation)
+# Native Single-PC `n8n` Workflows
 
-Install native `n8n` on **one** always-on Windows/Linux PC (no Docker required):
+Install native `n8n` on one always-on Windows or Linux automation PC. Docker is not used.
 
 ```powershell
 npm install -g n8n
 n8n start
 ```
 
-The 5 JSON files in this folder are starter templates. They can be inspected/imported for workflow structure, but the mail and Drive gate paths are not production-ready until M14-T1 through M14-T6 are implemented and validated:
+## Workflow files
 
-1. `mail_intake.json` — Starter IMAP flow for gate requests; authenticated sender checks and idempotent intake remain planned.
-2. `drive_intake.json` — Starter flow for client `Inbox/` Google Drive events; worker processing remains planned.
-3. `daily_task_generator.json` — Runs daily at `08:00` (`Asia/Kathmandu`) and calls Supabase RPC `generate_daily_tasks` (idempotent).
-4. `sla_reminders.json` — Runs every 2 hours during office hours to alert overdue `WaitingReview` / `Open` tasks.
-5. `threaded_reply.json` — Sends threaded `O1` email replies via SMTP when a ticket transitions to `Failed`, `Returned`, or `Released`.
+- `mail_intake.json` watches an unread Gmail mailbox, fetches the full message, accepts the `#bill client:<CODE>` subject and exactly one Google Drive link, validates the configured company domain and trusted Google `Authentication-Results`, and creates/binds one idempotent `intake_requests` row. It does not download files or run gate rules.
+- `threaded_reply.json` polls the Supabase reply outbox, leases one completed request, and uses Gmail's Thread Reply operation. It checks the original thread for a stable request marker before sending, so a retry after a send/database interruption can record the existing reply instead of sending another.
+- `drive_intake.json` remains an earlier Drive sync starter; it is not part of the Drive Link Gate intake path.
+- `daily_task_generator.json` and `sla_reminders.json` remain the existing scheduled workflow definitions.
 
-## Required Credentials in Single-PC `n8n` (Never in Staff `.exe`)
-- `Auditro Supabase Service` (HTTP Header Auth with `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`)
-- `Firm Gate IMAP/SMTP` (`gate@firm.com` app password)
-- `Google Drive OAuth2` (only on the automation PC)
+The gate worker remains a separately supervised Python process (`python -m auditro.worker`). n8n never uses Execute Command, downloads client files, or decides pass/fail. M14-T3 currently supports XLSX for `#bill`; other gates and scanned document support remain pending.
 
-## Planned M14 Drive Link Gate
+## Credentials and environment
 
-The current workflow JSONs are starter templates; mail/Drive parsing, authenticated sender checks, idempotent intake requests, and threaded reply headers are not yet implemented or validated. M14 proposes this separation:
+Import the workflows while inactive, then assign credentials in the n8n editor:
 
-1. The mail workflow validates the company-mail authentication envelope, parses `#<gate> client:<CODE>` and one Drive link, and inserts one `intake_requests` row keyed by message ID. It does not download files or run rules.
-2. A separate headless Python Gate Worker runs on this same always-on PC under Task Scheduler/service supervision. It claims requests from Supabase, checks active profile/client/Drive-folder access, downloads a pinned file revision, and invokes the shared `TicketService` and deterministic Python rules.
-3. The worker stores a ticket/round and safe reply text. The n8n threaded-reply workflow sends that response back in the original email thread.
+- `Auditro Gate Mailbox`: Google OAuth credential for the company gate mailbox, with Gmail read and send/modify access.
+- `Auditro Supabase Service`: n8n's Supabase API credential configured with the project URL and service key. Restrict this credential to the automation PC and n8n credential store. Never export credentials or put them in workflow JSON, the desktop `.exe`, or source control.
 
-Never use an Execute Command node for the worker. The worker and n8n may use automation-PC secrets only; none belong in workflow JSON or the staff `.exe`. The owner approved M14 Phase 1. The tasks and exact acceptance criteria are in `documents/TASK.md` M14-T1 through M14-T6; the mail and worker workflows remain unimplemented until their task IDs are completed and validated.
+Set these variables in the n8n process environment before starting n8n:
+
+```powershell
+$env:AUDITOR_SUPABASE_URL = "https://<project-ref>.supabase.co"
+$env:AUDITOR_COMPANY_EMAIL_DOMAIN = "firm.example"
+n8n start
+```
+
+Use the actual firm domain. The workflow checks the first `Authentication-Results` header supplied by Gmail, requires a Google authserv-id, DMARC pass for the company domain, and a matching passing SPF or DKIM identity. It also requires the sender address to use that domain. Confirm these fields against real company mail before activation; the code cannot establish trust from a sender's `From` text alone.
+
+Unauthenticated mail is marked read without a reply to avoid backscatter to spoofed addresses. Authenticated malformed requests receive a brief correction reply with a Gmail-ID marker; the workflow checks the original thread for that marker before retrying. Valid messages are deduplicated by the Gmail internal message ID and RFC `Message-ID`; the Python worker later authorizes the active profile/client and checks Drive access. Worker-generated no-access, wrong-client, unsupported-file, needs-verification, and result responses are delivered through the durable reply outbox.
+
+Both M14 workflows are inactive by default and disable n8n successful/error execution-data saving because mail content and links are sensitive. Apply migrations `0010_drive_gate_intake_requests.sql` through `0013_drive_gate_mail_delivery.sql` before testing them. Keep the worker's service credential and Google service-account file protected on the same automation PC.
+
+## Validation status
+
+The exported JSON, embedded JavaScript syntax, and local structural tests can be checked without credentials. n8n has not been installed here, so credential selection, import, Gmail polling, actual threaded replies, and live Supabase RPC behavior still require a dedicated test project/mailbox. Use `documents/OPERATIONS.md` for the exact owner-run setup and validation steps. Do not activate these workflows in production until those checks pass.

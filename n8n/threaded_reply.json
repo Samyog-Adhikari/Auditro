@@ -1,27 +1,324 @@
 {
-  "name": "Auditro - Threaded O1 Reply",
+  "name": "Auditro - Durable Drive Gate Threaded Reply",
   "nodes": [
     {
-      "parameters": { "path": "auditro-ticket-reply", "httpMethod": "POST" },
-      "name": "Webhook",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [240, 300]
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862020",
+      "name": "Poll Reply Outbox",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
     },
     {
       "parameters": {
-        "fromEmail": "gate@firm.com",
-        "toEmail": "={{$json.to_email}}",
-        "subject": "=Re: {{$json.subject}}"
+        "method": "POST",
+        "url": "={{$env.AUDITOR_SUPABASE_URL}}/rest/v1/rpc/claim_intake_reply",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_worker_id: \"auditro-n8n-reply\", p_lease_seconds: 300} }}",
+        "options": {}
       },
-      "name": "Send Threaded SMTP Reply",
-      "type": "n8n-nodes-base.emailSend",
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862021",
+      "name": "Claim One Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "name": "Auditro Supabase Service"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "reply-claimed",
+              "leftValue": "={{$json.claimed}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862022",
+      "name": "Reply Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{$json.gmail_thread_id}}",
+        "simple": false,
+        "options": {
+          "returnOnlyMessages": false
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862023",
+      "name": "Read Original Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const claim = $('Claim One Reply').item.json;\nconst marker = `Auditro request reference: ${claim.request_id}`;\nconst decodePart = (part) => {\n  const chunks = [];\n  if (part?.body?.data) chunks.push(Buffer.from(String(part.body.data).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));\n  for (const child of part?.parts ?? []) chunks.push(decodePart(child));\n  return chunks.join('\\n');\n};\nconst messages = $json.messages ?? [];\nconst existing = messages.find((message) => decodePart(message.payload).includes(marker));\nreturn { json: { ...claim, has_existing_reply: Boolean(existing), existing_reply_message_id: String(existing?.id ?? ''), marker } };"
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862024",
+      "name": "Find Existing Delivery Marker",
+      "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [500, 300]
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "reply-already-sent",
+              "leftValue": "={{$json.has_existing_reply}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862025",
+      "name": "Reply Already in Thread?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.AUDITOR_SUPABASE_URL}}/rest/v1/rpc/complete_intake_reply",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_request_id: $json.request_id, p_claim_token: $json.claim_token, p_reply_message_id: $json.existing_reply_message_id} }}",
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862026",
+      "name": "Record Existing Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1550,
+        100
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "name": "Auditro Supabase Service"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "thread",
+        "operation": "reply",
+        "threadId": "={{$json.gmail_thread_id}}",
+        "messageId": "={{$json.gmail_message_id}}",
+        "emailType": "text",
+        "message": "={{$json.reply_text + \"\\n\\n\" + $json.marker}}",
+        "options": {
+          "appendAttribution": false,
+          "replyToSenderOnly": true
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862027",
+      "name": "Reply in Original Gmail Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1550,
+        300
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.AUDITOR_SUPABASE_URL}}/rest/v1/rpc/complete_intake_reply",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_request_id: $(\"Find Existing Delivery Marker\").item.json.request_id, p_claim_token: $(\"Find Existing Delivery Marker\").item.json.claim_token, p_reply_message_id: $json.id} }}",
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862028",
+      "name": "Record Sent Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1770,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "name": "Auditro Supabase Service"
+        }
+      }
     }
   ],
   "connections": {
-    "Webhook": { "main": [[{ "node": "Send Threaded SMTP Reply", "type": "main", "index": 0 }]] }
+    "Poll Reply Outbox": {
+      "main": [
+        [
+          {
+            "node": "Claim One Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim One Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Available?": {
+      "main": [
+        [
+          {
+            "node": "Read Original Thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Read Original Thread": {
+      "main": [
+        [
+          {
+            "node": "Find Existing Delivery Marker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Existing Delivery Marker": {
+      "main": [
+        [
+          {
+            "node": "Reply Already in Thread?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Already in Thread?": {
+      "main": [
+        [
+          {
+            "node": "Record Existing Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply in Original Gmail Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply in Original Gmail Thread": {
+      "main": [
+        [
+          {
+            "node": "Record Sent Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none"
   },
   "active": false
 }

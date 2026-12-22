@@ -1,27 +1,464 @@
 {
-  "name": "Auditro - Mail Intake (#bill)",
+  "name": "Auditro - Verified Drive Gate Mail Intake",
   "nodes": [
     {
-      "parameters": { "pollTimes": { "item": [{ "mode": "everyX", "value": 2, "unit": "minutes" }] } },
-      "name": "IMAP Trigger",
-      "type": "n8n-nodes-base.emailReadImap",
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "readStatus": "unread",
+          "q": "in:inbox"
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862002",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "get",
+        "messageId": "={{$json.id}}",
+        "simple": false,
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862003",
+      "name": "Get Full Message",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const message = $json;\nconst headers = message.payload?.headers ?? [];\nconst all = (name) => headers.filter((h) => String(h.name).toLowerCase() === name.toLowerCase()).map((h) => String(h.value ?? '').trim());\nconst header = (name) => { const values = all(name); return values.length === 1 ? values[0] : ''; };\nconst decode = (value) => Buffer.from(String(value).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');\nconst plainText = (part) => {\n  const chunks = [];\n  if (part?.mimeType === 'text/plain' && part.body?.data) chunks.push(decode(part.body.data));\n  for (const child of part?.parts ?? []) chunks.push(plainText(child));\n  return chunks.join('\\n');\n};\nconst fromRaw = header('From');\nconst fromMatch = fromRaw.match(/<([^<>]+)>/) ?? fromRaw.match(/([A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,})/i);\nconst sender = String(fromMatch?.[1] ?? '').trim().toLowerCase();\nconst companyDomain = String($env.AUDITOR_COMPANY_EMAIL_DOMAIN ?? '').replace(/^@/, '').trim().toLowerCase();\nconst authHeader = all('Authentication-Results')[0] ?? '';\nconst auth = authHeader.toLowerCase();\nconst trustedGoogleAuth = /^mx\\.google\\.com\\s*;/.test(auth);\nconst companySender = Boolean(companyDomain && sender.endsWith(`@${companyDomain}`));\nconst authSegments = auth.split(';').map((segment) => segment.trim());\nconst hasCompanyIdentity = (segment, key) => {\n  const identity = segment.match(new RegExp(`${key}=([^\\\\s;]+)`))?.[1] ?? '';\n  const domain = identity.includes('@') ? identity.split('@').at(-1) : identity;\n  return domain === companyDomain;\n};\nconst dmarcPass = authSegments.some((segment) => segment.startsWith('dmarc=pass') && hasCompanyIdentity(segment, 'header\\\\.from'));\nconst spfPass = authSegments.some((segment) => segment.startsWith('spf=pass') && hasCompanyIdentity(segment, 'smtp\\\\.mailfrom'));\nconst dkimPass = authSegments.some((segment) => segment.startsWith('dkim=pass') && (hasCompanyIdentity(segment, 'header\\\\.d') || hasCompanyIdentity(segment, 'header\\\\.i')));\nconst senderAuthenticated = trustedGoogleAuth && companySender && dmarcPass && (spfPass || dkimPass);\nconst subject = header('Subject');\nconst rfcMessageIds = all('Message-ID');\nconst rfcMessageId = rfcMessageIds.length === 1 ? rfcMessageIds[0] : '';\nconst messageId = String(message.id ?? '');\nconst threadId = String(message.threadId ?? '');\nconst body = plainText(message.payload ?? {});\nconst subjectMatch = subject.match(/^\\s*#(bill)\\s+client:([A-Z0-9][A-Z0-9_-]{0,31})\\s*$/i);\nconst links = body.match(/https?:\\/\\/[^\\s<>\"']+/gi) ?? [];\nlet driveFileId = '';\nif (links.length === 1) {\n  try {\n    const url = new URL(links[0].replace(/[),.;]+$/, ''));\n    if (['drive.google.com', 'docs.google.com'].includes(url.hostname.toLowerCase())) {\n      driveFileId = url.pathname.match(/\\/(?:file\\/d|document\\/d|spreadsheets\\/d|presentation\\/d)\\/([A-Za-z0-9_-]{1,200})/)?.[1]\n        ?? url.searchParams.get('id')\n        ?? '';\n    }\n  } catch { driveFileId = ''; }\n}\nconst validMessageId = /^<[^<>\\s@]+@[^<>\\s@]+>$/.test(rfcMessageId);\nconst validDriveId = /^[A-Za-z0-9_-]{1,200}$/.test(driveFileId);\nconst isValid = Boolean(senderAuthenticated && messageId && threadId && validMessageId && subjectMatch && links.length === 1 && validDriveId);\nconst safeReply = !subjectMatch\n  ? 'Please send a new request with subject #bill client:<CODE> and one Google Drive file link in the plain-text message body.'\n  : !validDriveId || links.length !== 1\n    ? 'We could not read one supported Google Drive file link. Please reply with exactly one file link and contact the Auditro team if the problem continues.'\n    : 'This mailbox currently accepts the #bill gate only. Please contact the Auditro team for other gate requests.';\nreturn { json: {\n  gmail_message_id: messageId,\n  gmail_thread_id: threadId,\n  rfc_message_id: rfcMessageId,\n  sender_email: sender,\n  sender_authenticated: senderAuthenticated,\n  client_code: subjectMatch ? subjectMatch[2].toUpperCase() : '',\n  gate: subjectMatch ? subjectMatch[1].toLowerCase() : '',\n  drive_file_id: driveFileId,\n  is_valid: isValid,\n  safe_reply: safeReply,\n} };"
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862004",
+      "name": "Parse and Validate",
+      "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [240, 300]
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "mail-authenticated",
+              "leftValue": "={{$json.sender_authenticated}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862005",
+      "name": "Authenticated Company Sender?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "mail-valid",
+              "leftValue": "={{$json.is_valid}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862006",
+      "name": "Valid #bill Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        200
+      ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.SUPABASE_URL}}/rest/v1/mail_messages",
-        "sendBody": true
+        "url": "={{$env.AUDITOR_SUPABASE_URL}}/rest/v1/rpc/create_intake_request",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_channel: \"email\", p_request_key: \"gmail:\" + $json.gmail_message_id, p_message_id: $json.rfc_message_id, p_sender_email: $json.sender_email, p_sender_authenticated: true, p_client_id: null, p_client_code: $json.client_code, p_gate: $json.gate, p_drive_file_id: $json.drive_file_id} }}",
+        "options": {}
       },
-      "name": "Log Mail Message",
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862007",
+      "name": "Create Idempotent Intake",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [500, 300]
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        100
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "name": "Auditro Supabase Service"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.AUDITOR_SUPABASE_URL}}/rest/v1/rpc/bind_intake_mail_metadata",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_request_id: $json.id, p_message_id: $(\"Parse and Validate\").item.json.rfc_message_id, p_gmail_thread_id: $(\"Parse and Validate\").item.json.gmail_thread_id, p_gmail_message_id: $(\"Parse and Validate\").item.json.gmail_message_id} }}",
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862008",
+      "name": "Bind Gmail Thread Metadata",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1570,
+        100
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "name": "Auditro Supabase Service"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "thread",
+        "operation": "reply",
+        "threadId": "={{$json.gmail_thread_id}}",
+        "messageId": "={{$json.gmail_message_id}}",
+        "emailType": "text",
+        "message": "={{$json.safe_reply + \"\\n\\n\" + $json.correction_marker}}",
+        "options": {
+          "appendAttribution": false,
+          "replyToSenderOnly": true
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862009",
+      "name": "Reply with Safe Correction",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1790,
+        360
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{$(\"Parse and Validate\").item.json.gmail_message_id}}"
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862010",
+      "name": "Mark Processed Message Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1800,
+        250
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{$(\"Parse and Validate\").item.json.gmail_message_id}}"
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862011",
+      "name": "Mark Unauthenticated Message Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        430
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{$(\"Parse and Validate\").item.json.gmail_thread_id}}",
+        "simple": false,
+        "options": {
+          "returnOnlyMessages": false
+        }
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862012",
+      "name": "Read Malformed Request Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1350,
+        400
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Auditro Gate Mailbox"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const parsed = $('Parse and Validate').item.json;\nconst marker = `Auditro malformed request reference: ${parsed.gmail_message_id}`;\nconst decodePart = (part) => {\n  const chunks = [];\n  if (part?.body?.data) chunks.push(Buffer.from(String(part.body.data).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));\n  for (const child of part?.parts ?? []) chunks.push(decodePart(child));\n  return chunks.join('\\\\n');\n};\nconst messages = $json.messages ?? [];\nconst existing = messages.find((message) => decodePart(message.payload).includes(marker));\nreturn { json: { ...parsed, correction_marker: marker, correction_already_sent: Boolean(existing) } };"
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862013",
+      "name": "Find Correction Marker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1570,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "correction-already-sent",
+              "leftValue": "={{$json.correction_already_sent}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7bbd1a6f-6d18-4eb8-a9ad-3461ea862014",
+      "name": "Correction Already in Thread?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1790,
+        500
+      ]
     }
   ],
   "connections": {
-    "IMAP Trigger": { "main": [[{ "node": "Log Mail Message", "type": "main", "index": 0 }]] }
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Full Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Full Message": {
+      "main": [
+        [
+          {
+            "node": "Parse and Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse and Validate": {
+      "main": [
+        [
+          {
+            "node": "Authenticated Company Sender?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authenticated Company Sender?": {
+      "main": [
+        [
+          {
+            "node": "Valid #bill Request?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Unauthenticated Message Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid #bill Request?": {
+      "main": [
+        [
+          {
+            "node": "Create Idempotent Intake",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Malformed Request Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Idempotent Intake": {
+      "main": [
+        [
+          {
+            "node": "Bind Gmail Thread Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bind Gmail Thread Metadata": {
+      "main": [
+        [
+          {
+            "node": "Mark Processed Message Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply with Safe Correction": {
+      "main": [
+        [
+          {
+            "node": "Mark Processed Message Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Malformed Request Thread": {
+      "main": [
+        [
+          {
+            "node": "Find Correction Marker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Correction Marker": {
+      "main": [
+        [
+          {
+            "node": "Correction Already in Thread?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correction Already in Thread?": {
+      "main": [
+        [
+          {
+            "node": "Mark Processed Message Read",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply with Safe Correction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none"
   },
   "active": false
 }

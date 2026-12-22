@@ -315,7 +315,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits the original PRD. The owner approved M14 Phase 1; M14-T1 and M14-T2 are implemented locally and await live Supabase validation.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits the original PRD. The owner approved M14 Phase 1; M14-T1 through M14-T4 have local implementation work and await live Supabase, Drive, Gmail, and n8n validation.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -547,7 +547,7 @@ The initial task plan marked several milestones complete before all acceptance c
 
 ## 9. Proposed Drive Link Gate and Workspace Expansion (M14)
 
-**Phase 1 is approved by the owner.** Phase 2 is underway with `#bill`, one task at a time. Each capability needs runnable code, numbered SQL where needed, n8n JSON where needed, unit/integration/UI regressions, and live owner-project results before it is called fully working. M14-T1 and M14-T2 have local implementation and test coverage; their Supabase integration tests remain pending the owner's test project configuration.
+**Phase 1 is approved by the owner.** Phase 2 is underway with `#bill`, one task at a time. Each capability needs runnable code, numbered SQL where needed, n8n JSON where needed, unit/integration/UI regressions, and live owner-project results before it is called fully working. M14-T1 through M14-T4 have local implementation work and tests; their live Supabase/Drive/Gmail/n8n validation remains pending owner credentials and a dedicated test project/mailbox.
 
 ### 9.1 Unfinished or Untested Work Affecting Drive Link Gate
 
@@ -558,7 +558,7 @@ The initial task plan marked several milestones complete before all acceptance c
 - `M13-T12`: Active staff/client-membership administration and a verified company-email mapping are not available as a complete Admin flow.
 - `M12-T10`: Full multi-step approval matrix is still open; pass must remain separate from final approval.
 - `M11-T2`: No live Supabase URL/anon key was supplied, so migrations, RLS, realtime, request leases, and authenticated client visibility are untested.
-- `M13-T7`/existing n8n assets: `mail_intake.json`, `drive_intake.json`, and `threaded_reply.json` are starter templates. They do not yet authenticate senders, parse Drive-link requests safely, perform request idempotency, call a worker, or prove true threaded replies.
+- `M13-T7`/M14-T4: the `#bill` Gmail intake and threaded-reply JSON definitions now exist with local structural checks. The Gmail credential, company authentication-header behavior, Supabase RPCs, retry behavior, and real threaded replies remain untested until a dedicated test mailbox and Supabase project are available. `drive_intake.json` is still a separate starter template.
 - The synchronous Supabase client in the current app does not provide Realtime `.channel`; the T8 realtime path needs an async authenticated adapter. Realtime replication has not been enabled/verified in an owner project.
 
 These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mailbox password, or Google service credential may enter the staff `.exe`.
@@ -589,12 +589,12 @@ These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mai
   - **Done When:** Local worker tests and all existing regression tests pass; configured Supabase integration proves retry/replay idempotency, a corrected revision makes a new round on the same non-final ticket, low-confidence evidence lands in NeedsVerification, and a passing result remains ReadyForApproval until a senior approves it. Live checks remain pending until the owner runs them against a dedicated Supabase test project and reports results.
   - **Commit:** `feat(worker): process Drive gate intake requests`
 
-- [ ] **M14-T4: Add Verified n8n Mail Intake and Threaded Reply**
+- [ ] **M14-T4: Add Verified n8n Mail Intake and Threaded Reply** *(local workflow definitions and structural checks implemented; live validation pending)*
   - **Owner:** Automation + Core / DB
   - **Depends On:** `M14-T1`, `M14-T2`, `M14-T3`, `M13-T7`
-  - **Files:** `n8n/{mail_intake.json,threaded_reply.json}`, `n8n/README.md`, `documents/{DRIVE_INTEGRATION.md,OPERATIONS.md}`
-  - **Details:** Parse `#<gate> client:<CODE>` and one Drive link, validate trusted company-mail authentication metadata and unique Message-ID, insert an intake row, and send the worker's safe response using original `In-Reply-To`/`References` headers.
-  - **Done When:** Replayed mail creates one request and one reply; malformed/unauthenticated requests receive a clear safe response; no Execute Command, client file download, or gate decision runs inside n8n.
+  - **Files:** `n8n/{mail_intake.json,threaded_reply.json}`, `n8n/README.md`, `supabase/migrations/0013_drive_gate_mail_delivery.sql`, `tests/{unit/test_n8n_drive_gate_workflows.py,integration/test_intake_rpc.py}`, `documents/{TRD.md,DRIVE_INTEGRATION.md,OPERATIONS.md}`
+  - **Details:** Support `#bill client:<CODE>` first; parse one Drive link, RFC Message-ID and Gmail thread IDs; require the first Gmail `Authentication-Results` header to show Google-authserv-id, DMARC pass for the configured company domain, and matching passing SPF or DKIM identity. Create an idempotent request and bind immutable Gmail metadata. Deliver worker reply text through a leased Supabase outbox and Gmail Thread Reply. Stable markers let retries detect an already-sent result or malformed-request correction. Unauthenticated messages are marked read without replying to avoid backscatter; authenticated malformed requests receive a safe correction. No mail body, client file, or gate finding is sent to n8n execution history.
+  - **Done When:** Local JSON/JavaScript checks and Python structural tests pass; live Supabase verifies request binding, one outbox claim, and idempotent completion; n8n imports the workflows with assigned private credentials; authenticated mail creates one request and one reply in the original thread across retry; malformed authenticated mail receives a safe correction; unauthenticated mail is not replied to; no Execute Command, client file download, or gate decision runs inside n8n. Live checks remain pending until the owner provides a dedicated test project and mailbox.
   - **Commit:** `feat(automation): add Drive gate mail intake and reply`
 
 - [ ] **M14-T5: Add Desktop Drive Link Check for `#bill`**
