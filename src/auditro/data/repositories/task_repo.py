@@ -166,6 +166,7 @@ class TaskRepository:
             gate=str(row.get("gate") or "general"),
             priority=row.get("priority", "medium"),
             recurrence=str(row.get("recurrence") or "none"),
+            due_rule=(row.get("due_rule") if isinstance(row.get("due_rule"), dict) else {}),
             est_minutes=int(row.get("est_minutes") or 30),
             default_assignee_id=(
                 str(row["default_assignee_id"]) if row.get("default_assignee_id") else None

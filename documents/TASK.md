@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T3 complete catalogue management, manager assignment, and one-off scheduling. M12-T4 must connect OCR intake data to ticket review before the verification screen can be completed.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T4 complete catalogue management, recurrence scheduling, manager assignment, and one-off scheduling. M12-T5 must connect OCR intake data to ticket review before the verification screen can be completed.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -376,7 +376,15 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** One-off catalogue work appears on the chosen Daily Task Board and repeated requests do not create duplicates. Live RPC checks remain under `M11-T2`.
   - **Commit:** `feat(tasks): schedule one-off Daily Tasks from Master Tasks`
 
-- [ ] **M12-T4: Connect Ticket Review to OCR Verification**
+- [x] **M12-T4: Complete Master Task Recurrence Scheduling**
+  - **Owner:** Desktop UI + Core / Services + Core / DB
+  - **Depends On:** `M2-T1`, `M2-T2`, `M12-T1`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/task_repo.py}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/master_tasks_view.py`, `supabase/migrations/0005_complete_master_task_recurrence.sql`
+  - **Details:** Store schedule rules for weekly weekday, monthly day, quarterly month/day, and annual month/day recurrence. Generate quarterly and annual tasks and use the final calendar day when a selected monthly date is shorter than the target day.
+  - **Done When:** Every recurrence offered by Master Task management has an editable rule and generates dated Daily Tasks on matching dates. Live RPC behavior is checked under `M11-T2`.
+  - **Commit:** `feat(tasks): complete Master Task recurrence scheduling`
+
+- [ ] **M12-T5: Connect Ticket Review to OCR Verification**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M4-T1`, `M5-T1`, `M5-T2`, `M11-T2`
   - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/{check_file_view.py,tickets_view.py,verify_view.py}`, `supabase/migrations/**`
@@ -384,7 +392,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** A real submitted document can be opened, verified, re-evaluated, and reviewed without placeholder data.
   - **Commit:** `feat(ocr): connect ticket review and field verification`
 
-- [ ] **M12-T5: Finish Realtime Refresh and Review Reporting**
+- [ ] **M12-T6: Finish Realtime Refresh and Review Reporting**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M1-T2`, `M2-T1`, `M6-T1`, `M11-T2`
   - **Files:** `src/auditro/data/**`, `src/auditro/services/{activity_service.py,task_service.py,report_service.py}`, `src/auditro/ui/views/{activity_view.py,daily_tasks_view.py,reports_view.py}`

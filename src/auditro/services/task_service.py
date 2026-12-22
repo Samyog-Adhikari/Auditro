@@ -43,18 +43,21 @@ class TaskService:
         gate: str = "general",
         priority: str = "medium",
         recurrence: str = "daily",
+        due_rule: dict[str, object] | None = None,
         est_minutes: int = 30,
         default_assignee_id: str | None = None,
     ) -> MasterTaskDTO:
         """Create a master task (admin/manager only)."""
         if actor.role not in {"admin", "manager"}:
             raise AccessDeniedError("Only Admin or Manager can create Master Tasks.")
+        normalized_due_rule = self._normalize_due_rule(recurrence, due_rule)
         self._validate_master_task_fields(
             {
                 "title": title,
                 "gate": gate,
                 "priority": priority,
                 "recurrence": recurrence,
+                "due_rule": normalized_due_rule,
                 "est_minutes": est_minutes,
             }
         )
@@ -65,6 +68,7 @@ class TaskService:
             "gate": gate,
             "priority": priority,
             "recurrence": recurrence,
+            "due_rule": normalized_due_rule,
             "est_minutes": est_minutes,
             "default_assignee_id": default_assignee_id or None,
             "created_by": actor.id,
@@ -87,6 +91,7 @@ class TaskService:
             "gate",
             "priority",
             "recurrence",
+            "due_rule",
             "est_minutes",
             "default_assignee_id",
             "is_active",
@@ -96,13 +101,62 @@ class TaskService:
             raise GateError(f"Unsupported Master Task fields: {', '.join(sorted(unknown))}.")
         if not updates:
             raise GateError("Choose at least one Master Task field to update.")
-        self._validate_master_task_fields(updates)
         payload = dict(updates)
+        if "due_rule" in payload and "recurrence" not in payload:
+            raise GateError("Update recurrence and its schedule together.")
+        if "recurrence" in payload:
+            recurrence = payload["recurrence"]
+            if not isinstance(recurrence, str):
+                raise GateError("Task recurrence must be a valid recurrence option.")
+            due_rule = payload.get("due_rule")
+            if due_rule is not None and not isinstance(due_rule, dict):
+                raise GateError("Task schedule must be an object.")
+            payload["due_rule"] = self._normalize_due_rule(recurrence, due_rule)
+        self._validate_master_task_fields(payload)
         if isinstance(payload.get("title"), str):
             payload["title"] = payload["title"].strip()
         if isinstance(payload.get("description"), str):
             payload["description"] = payload["description"].strip()
         return self.repo.update_master_task(task_id, payload)
+
+    @staticmethod
+    def _normalize_due_rule(
+        recurrence: str, due_rule: dict[str, object] | None
+    ) -> dict[str, object]:
+        """Fill the documented schedule defaults for a recurrence type."""
+        defaults: dict[str, dict[str, object]] = {
+            "none": {},
+            "daily": {},
+            "weekly": {"iso_weekday": 1},
+            "monthly": {"day_of_month": 1},
+            "quarterly": {"month_of_quarter": 1, "day_of_month": 1},
+            "annual": {"month": 1, "day_of_month": 1},
+        }
+        if recurrence not in defaults:
+            return dict(due_rule or {})
+        normalized = {**defaults[recurrence], **(due_rule or {})}
+        allowed = {
+            "none": set(),
+            "daily": set(),
+            "weekly": {"iso_weekday"},
+            "monthly": {"day_of_month"},
+            "quarterly": {"month_of_quarter", "day_of_month"},
+            "annual": {"month", "day_of_month"},
+        }[recurrence]
+        if set(normalized) - allowed or not allowed.issubset(normalized):
+            raise GateError(f"Schedule fields do not match {recurrence} recurrence.")
+        for key, minimum, maximum in (
+            ("iso_weekday", 1, 7),
+            ("day_of_month", 1, 31),
+            ("month_of_quarter", 1, 3),
+            ("month", 1, 12),
+        ):
+            if key not in normalized:
+                continue
+            value = normalized[key]
+            if not isinstance(value, int) or not minimum <= value <= maximum:
+                raise GateError(f"{key.replace('_', ' ').title()} must be {minimum}-{maximum}.")
+        return normalized
 
     @staticmethod
     def _validate_master_task_fields(values: dict[str, Any]) -> None:

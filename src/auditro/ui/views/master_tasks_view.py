@@ -67,6 +67,42 @@ class _MasterTaskDialog(QDialog):
         self.recurrence_combo.addItems(
             ["daily", "weekly", "monthly", "quarterly", "annual", "none"]
         )
+        self.recurrence_combo.currentTextChanged.connect(self._update_schedule_visibility)
+
+        self.schedule_widget = QWidget()
+        self.schedule_form = QFormLayout(self.schedule_widget)
+        self.schedule_form.setContentsMargins(0, 0, 0, 0)
+        self.schedule_form.setSpacing(7)
+        self.weekday_combo = QComboBox()
+        for day_no, day_name in enumerate(
+            ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+            start=1,
+        ):
+            self.weekday_combo.addItem(day_name, day_no)
+        self.month_day_spin = QSpinBox()
+        self.month_day_spin.setRange(1, 31)
+        self.quarter_month_combo = QComboBox()
+        self.quarter_day_spin = QSpinBox()
+        self.quarter_day_spin.setRange(1, 31)
+        for month_no, label in enumerate(("First", "Second", "Third"), start=1):
+            self.quarter_month_combo.addItem(label, month_no)
+        self.annual_month_combo = QComboBox()
+        for month_no, label in enumerate(
+            (
+                "January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November", "December",
+            ),
+            start=1,
+        ):
+            self.annual_month_combo.addItem(label, month_no)
+        self.annual_day_spin = QSpinBox()
+        self.annual_day_spin.setRange(1, 31)
+        self.schedule_form.addRow("Due weekday", self.weekday_combo)
+        self.schedule_form.addRow("Day of month", self.month_day_spin)
+        self.schedule_form.addRow("Month of quarter", self.quarter_month_combo)
+        self.schedule_form.addRow("Quarter day", self.quarter_day_spin)
+        self.schedule_form.addRow("Annual month", self.annual_month_combo)
+        self.schedule_form.addRow("Annual day", self.annual_day_spin)
 
         self.assignee_combo = QComboBox()
         self.assignee_combo.addItem("No default assignee", None)
@@ -88,6 +124,21 @@ class _MasterTaskDialog(QDialog):
                 self.client_combo.setCurrentIndex(client_index)
             if assignee_index >= 0:
                 self.assignee_combo.setCurrentIndex(assignee_index)
+            due_rule = task.due_rule
+            weekday_index = self.weekday_combo.findData(due_rule.get("iso_weekday"))
+            quarter_index = self.quarter_month_combo.findData(due_rule.get("month_of_quarter"))
+            annual_month_index = self.annual_month_combo.findData(due_rule.get("month"))
+            if weekday_index >= 0:
+                self.weekday_combo.setCurrentIndex(weekday_index)
+            if quarter_index >= 0:
+                self.quarter_month_combo.setCurrentIndex(quarter_index)
+            if annual_month_index >= 0:
+                self.annual_month_combo.setCurrentIndex(annual_month_index)
+            month_day = due_rule.get("day_of_month")
+            if isinstance(month_day, int):
+                self.month_day_spin.setValue(month_day)
+                self.quarter_day_spin.setValue(month_day)
+                self.annual_day_spin.setValue(month_day)
 
         layout.addRow("Task title *", self.title_input)
         layout.addRow("Description", self.desc_input)
@@ -95,6 +146,7 @@ class _MasterTaskDialog(QDialog):
         layout.addRow("Gate", self.gate_combo)
         layout.addRow("Priority", self.priority_combo)
         layout.addRow("Recurrence", self.recurrence_combo)
+        layout.addRow("Schedule", self.schedule_widget)
         layout.addRow("Default assignee", self.assignee_combo)
         layout.addRow("Estimated effort", self.est_spin)
 
@@ -104,16 +156,50 @@ class _MasterTaskDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
+        self._update_schedule_visibility()
+
+    def _update_schedule_visibility(self) -> None:
+        recurrence = self.recurrence_combo.currentText()
+        for widget, visible in (
+            (self.weekday_combo, recurrence == "weekly"),
+            (self.month_day_spin, recurrence == "monthly"),
+            (self.quarter_month_combo, recurrence == "quarterly"),
+            (self.quarter_day_spin, recurrence == "quarterly"),
+            (self.annual_month_combo, recurrence == "annual"),
+            (self.annual_day_spin, recurrence == "annual"),
+        ):
+            widget.setVisible(visible)
+            label = self.schedule_form.labelForField(widget)
+            if label is not None:
+                label.setVisible(visible)
+        self.schedule_widget.setVisible(recurrence in {"weekly", "monthly", "quarterly", "annual"})
 
     def values(self) -> dict[str, object]:
         """Return the validated fields shared by create and update operations."""
+        recurrence = self.recurrence_combo.currentText()
+        due_rule: dict[str, object] = {}
+        if recurrence == "weekly":
+            due_rule = {"iso_weekday": self.weekday_combo.currentData()}
+        elif recurrence == "monthly":
+            due_rule = {"day_of_month": self.month_day_spin.value()}
+        elif recurrence == "quarterly":
+            due_rule = {
+                "month_of_quarter": self.quarter_month_combo.currentData(),
+                "day_of_month": self.quarter_day_spin.value(),
+            }
+        elif recurrence == "annual":
+            due_rule = {
+                "month": self.annual_month_combo.currentData(),
+                "day_of_month": self.annual_day_spin.value(),
+            }
         return {
             "title": self.title_input.text().strip(),
             "description": self.desc_input.toPlainText().strip(),
             "client_id": self.client_combo.currentData(),
             "gate": self.gate_combo.currentText(),
             "priority": self.priority_combo.currentText(),
-            "recurrence": self.recurrence_combo.currentText(),
+            "recurrence": recurrence,
+            "due_rule": due_rule,
             "default_assignee_id": self.assignee_combo.currentData(),
             "est_minutes": self.est_spin.value(),
         }

@@ -57,6 +57,7 @@ class MasterTaskDTO(BaseModel, frozen=True):
     gate: str = "general"
     priority: TaskPriority = "medium"
     recurrence: str = "none"
+    due_rule: dict[str, object] = Field(default_factory=dict)
     est_minutes: int = 30
     default_assignee_id: str | None = None
     default_assignee_name: str | None = None
