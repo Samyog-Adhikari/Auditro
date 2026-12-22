@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T3 complete catalogue management, manager assignment, and one-off scheduling. M12-T4 connects ticket review to OCR verification.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T3 complete catalogue management, manager assignment, and one-off scheduling. M12-T4 must connect OCR intake data to ticket review before the verification screen can be completed.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -379,9 +379,9 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 - [ ] **M12-T4: Connect Ticket Review to OCR Verification**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M4-T1`, `M5-T1`, `M5-T2`, `M11-T2`
-  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/{tickets_view.py,verify_view.py}`, `supabase/migrations/**`
-  - **Details:** Load a selected ticket's source document and OCR fields, submit reviewer corrections with an audit event, and return to the ticket queue with an updated state. Add numbered migrations only for schema changes.
-  - **Done When:** A real submitted ticket can be opened, verified, resubmitted, and reviewed without placeholder data.
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/{check_file_view.py,tickets_view.py,verify_view.py}`, `supabase/migrations/**`
+  - **Details:** First connect source-document and extracted-field persistence to ticket submission; the current Check File flow saves rule findings without linking a source document or OCR fields. Then load the selected ticket's source and OCR fields, submit corrections with an audit event, re-evaluate the gate state, and return to the ticket queue with the updated state. Add numbered migrations only for schema changes.
+  - **Done When:** A real submitted document can be opened, verified, re-evaluated, and reviewed without placeholder data.
   - **Commit:** `feat(ocr): connect ticket review and field verification`
 
 - [ ] **M12-T5: Finish Realtime Refresh and Review Reporting**
