@@ -41,3 +41,12 @@ class SupabaseGateway:
     def set_session(self, access_token: str, refresh_token: str) -> Any:
         """Apply stored JWT tokens to the Supabase client."""
         return self.client.auth.set_session(access_token, refresh_token)
+
+    def access_token(self) -> str | None:
+        """Return the active user JWT for a separate async Realtime connection."""
+        try:
+            session = self.client.auth.get_session()
+        except Exception:
+            return None
+        token = getattr(session, "access_token", None)
+        return str(token) if token else None
