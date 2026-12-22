@@ -8,7 +8,7 @@
 
 ## 1. Execution Rules & Non-Negotiables
 
-1. **Work milestone by milestone (`M0` → `M12`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue.
+1. **Work milestone by milestone (`M0` → `M13`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue.
 2. **Hard Technology Constraints (v0.3):**
    - **Windows Desktop `.exe`:** Python 3.12 (`uv`) + **PySide6 (Qt 6)** + **PyInstaller (`--onedir`)** + **Inno Setup**.
    - **No Docker, no SQLite, no Redis, no Celery, no Ollama, no Flask/Jinja2/HTMX/Next.js.**
@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6 and M12-T9 complete task management, ticket routing, guarded review actions, and atomic check submission. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime/reporting; M12-T10 enforces multi-step approval escalation.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits and closes remaining documented feature scope.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -412,7 +412,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M1-T2`, `M2-T1`, `M6-T1`, `M11-T2`
   - **Files:** `src/auditro/data/**`, `src/auditro/services/{activity_service.py,task_service.py,report_service.py}`, `src/auditro/ui/views/{activity_view.py,daily_tasks_view.py,reports_view.py}`
-  - **Details:** Subscribe Daily Tasks and Activity Monitor to Supabase Realtime, make date and role filters explicit, and ensure report CSV exports reflect the current filters and loaded data.
+  - **Details:** Subscribe Daily Tasks and Activity Monitor to Supabase Realtime, and ensure report CSV exports reflect the current filters and loaded data. Activity Monitor staff, action, entity, client, date-range, search, and scoped CSV filters are tracked under M12-T11.
   - **Done When:** Task ownership and staff activity update across clients without manual refresh, and exported reports match their on-screen scope.
   - **Commit:** `feat(workspace): finish realtime task and activity updates`
 
@@ -431,3 +431,105 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Details:** Persist an approval plan for each ticket round using gate, amount, and client risk. Enforce the next required role, disallow repeated approvers, and keep a ticket pending until every required step is recorded.
   - **Done When:** Base and escalation paths in `approval_matrix.yaml` are enforced by Supabase and visible in Ticket Detail.
   - **Commit:** `feat(tickets): enforce multi-step approval matrix`
+
+- [x] **M12-T11: Add Activity Monitor Filters and Scoped CSV Export**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M1-T2`, `M11-T2`
+  - **Files:** `src/auditro/data/repositories/activity_repo.py`, `src/auditro/services/activity_service.py`, `src/auditro/ui/views/activity_view.py`
+  - **Details:** Add staff, action, entity, client, and date-range filters with local search. Export exactly the rows visible after those filters.
+  - **Done When:** Filter choices query the matching activity scope, the date range uses Kathmandu calendar days, and CSV output matches the visible table rows.
+  - **Commit:** `feat(activity): add scoped filters and CSV export`
+
+---
+
+## 8. Documented Feature Completion Backlog (M13)
+
+The initial task plan marked several milestones complete before all acceptance criteria in the working documents were connected to the desktop app. This section tracks the remaining documented product scope against the current source tree. It does not replace the Master Task List and Daily Task Board inside Auditro.
+
+- [ ] **M13-T1: Enable Multi-format Gate Intake and Searchable PDF Output**
+  - **Owner:** Pipeline + Desktop UI
+  - **Depends On:** `M4-T1`, `M5-T1`, `M5-T2`
+  - **Files:** `src/auditro/pipeline/{normalize.py,ocr_engine.py,extract/**,outputs/**}`, `src/auditro/services/ticket_service.py`, `src/auditro/ui/views/{check_file_view.py,verify_view.py}`, `pyproject.toml`
+  - **Details:** Wire supported PDF, scan, photo, DOCX, and Excel paths through normalization, OCR, classification, extraction, confidence handling, and the `#bill` rule engine. Add O5 searchable PDF/A output. Keep long-running work in Qt workers and preserve the source evidence needed by verification.
+  - **Done When:** The Check File screen accepts each documented supported input, ambiguous documents go to Unrouted, low-confidence required fields require verification, and scanned PDFs produce O5.
+  - **Commit:** `feat(ocr): enable multi-format gate intake`
+
+- [ ] **M13-T2: Complete History-aware Review and Waiver Evidence**
+  - **Owner:** Core / Services + Core / DB + Desktop UI
+  - **Depends On:** `M6-T1`, `M6-T2`, `M12-T7`
+  - **Files:** `src/auditro/pipeline/history_stats.py`, `src/auditro/rules/checks/history.py`, `src/auditro/services/**`, `src/auditro/ui/views/{tickets_view.py,waivers_view.py}`, `supabase/migrations/**`
+  - **Details:** Load approved same-client history before checks, connect findings to approved references, and persist waivers with role, reason, expiry, and activity audit. Keep Blocker arithmetic and identity findings non-waivable.
+  - **Done When:** The documented HIST-01 through HIST-13 checks run from real approved history and eligible waivers suppress only their scoped finding until expiry.
+  - **Commit:** `feat(history): complete history review and waivers`
+
+- [ ] **M13-T3: Connect Google Drive Sources and Gate Outputs**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M12-T7`, `M13-T1`, `M11-T2`
+  - **Files:** `src/auditro/services/drive_service.py`, `src/auditro/ui/views/{check_file_view.py,tickets_view.py,settings_view.py}`, `supabase/migrations/**`
+  - **Details:** Add per-user OAuth file selection, source revision pinning, client ACL checks, access audit events, and optional GateOutput upload. Never create public links or store service-account secrets in the desktop app.
+  - **Done When:** Authorized reviewers can open the pinned source, the UI warns when a source revision changed, and generated outputs can be uploaded without overwriting existing Drive files.
+  - **Commit:** `feat(drive): connect source documents and gate outputs`
+
+- [ ] **M13-T4: Complete Optional AI Advisory Settings and Review UI**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M8-T1`
+  - **Files:** `src/auditro/services/ai_advisor.py`, `src/auditro/core/pii_redactor.py`, `src/auditro/data/auth_store.py`, `src/auditro/ui/views/{settings_view.py,tickets_view.py}`
+  - **Details:** Add per-user key and opt-in controls, redacted finding summary / reply draft actions, visible advisory-only labels, and non-blocking timeout/rate-limit handling.
+  - **Done When:** AI stays disabled without explicit opt-in and a user key, and advisory responses cannot change gate verdicts or ticket state.
+  - **Commit:** `feat(ai): add opt-in advisory review tools`
+
+- [ ] **M13-T5: Complete Review Reports and Remaining Activity Metrics**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M6-T1`, `M12-T8`, `M12-T11`
+  - **Files:** `src/auditro/data/dtos.py`, `src/auditro/services/{report_service.py,activity_service.py}`, `src/auditro/ui/views/{reports_view.py,activity_view.py}`
+  - **Details:** Add report date/client/staff scope, SLA and idle-task measures, time-in-state, and CSV export for the loaded scope. Keep staff completion, first-pass rate, average rounds, and failed-rule metrics visible.
+  - **Done When:** Every report metric follows the selected scope and exported CSV values match the on-screen report.
+  - **Commit:** `feat(reports): complete scoped review metrics`
+
+- [ ] **M13-T6: Expose Additional Gate Workflows**
+  - **Owner:** Rules + Pipeline + Desktop UI
+  - **Depends On:** `M10-T1`, `M13-T1`
+  - **Files:** `rules/{vat,tds,ledger,bank,payroll,itr,mail}/`, `src/auditro/pipeline/extract/**`, `src/auditro/services/ticket_service.py`, `src/auditro/ui/views/{check_file_view.py,rules_view.py}`
+  - **Details:** Connect the documented gate-specific extractors, rules, parameters, and golden fixtures to Check File and dry-run flows. Keep any tax rate or threshold marked `CONFIRM` blocked from production approval until a senior verifies its source.
+  - **Done When:** Each advertised gate has a supported input model, working deterministic checks, pass/fail fixtures, and senior-approved production parameters.
+  - **Commit:** `feat(gates): enable documented review workflows`
+
+- [ ] **M13-T7: Deliver Optional n8n Intake and Reminder Workflows**
+  - **Owner:** Automation + Core / DB
+  - **Depends On:** `M7-T1`, `M13-T3`
+  - **Files:** `n8n/**`, `documents/OPERATIONS.md`, `documents/DRIVE_INTEGRATION.md`
+  - **Details:** Add exportable native n8n workflows for mail intake/threaded replies, Drive inbox intake, Kathmandu daily task generation, and SLA reminders. Keep service credentials on the single automation PC.
+  - **Done When:** Workflow JSONs are documented, idempotent, and ready for owner-configured credentials and pilot validation.
+  - **Commit:** `feat(automation): add documented n8n workflows`
+
+- [ ] **M13-T8: Complete Installer, Update, and Pilot Readiness**
+  - **Owner:** Build / Release + Operations
+  - **Depends On:** `M9-T1`, `M11-T2`, `M11-T3`
+  - **Files:** `auditro.spec`, `installer/**`, `.github/workflows/**`, `documents/OPERATIONS.md`
+  - **Details:** Package the desktop app and OCR assets, produce the per-user Inno Setup installer, add a safe release-version check, and document backup/restore and clean-install runbooks.
+  - **Done When:** A clean Windows install can sign in, use configured OCR, and update from a signed-off release; pilot checks are recorded with owner-provided Supabase settings.
+  - **Commit:** `build(release): complete installer and pilot readiness`
+
+- [ ] **M13-T9: Complete Client, Service, and Staff Administration**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M1-T1`, `M11-T2`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/client_repo.py}`, `src/auditro/services/client_service.py`, `src/auditro/ui/views/{clients_view.py,users_view.py}`, `supabase/migrations/**`
+  - **Details:** Finish client and service catalogue create/edit/archive flows, client team membership, and admin staff role/active-state management. Audit every mutation and enforce RLS for client-scoped files and tickets.
+  - **Done When:** Authorized users can maintain client and service records, Admin can onboard/deactivate/reassign staff, and each change is auditable without leaking client data across memberships.
+  - **Commit:** `feat(admin): complete client and staff management`
+
+- [ ] **M13-T10: Add Ticket Resubmission and Round Comparison**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M12-T7`, `M12-T9`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/ticket_repo.py}`, `src/auditro/services/ticket_service.py`, `src/auditro/ui/views/{check_file_view.py,tickets_view.py}`, `supabase/migrations/**`
+  - **Details:** Resubmit corrections as a new round on the same ticket, preserve prior findings, calculate new/still-open/resolved differences, and refuse resubmission after approval or release.
+  - **Done When:** Reviewers can inspect each round and submitter corrections without creating a duplicate ticket or changing a finalized ticket.
+  - **Commit:** `feat(tickets): add round-based resubmission`
+
+- [ ] **M13-T11: Link Daily Task Progress to Gate Review**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M12-T1`, `M12-T9`, `M13-T1`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/task_repo.py}`, `src/auditro/services/{task_service.py,ticket_service.py}`, `src/auditro/ui/views/{daily_tasks_view.py,check_file_view.py}`, `supabase/migrations/**`
+  - **Details:** Carry the selected Daily Task into Check File and atomically link its ticket. Add the Master Task checklist and Daily Task notes/comments while preserving manager assignment controls and ownership visibility.
+  - **Done When:** A gated task moves through its review states with the linked ticket and finishes only after the correct ticket outcome; non-gate tasks can be completed directly with an auditable note.
+  - **Commit:** `feat(tasks): link daily task progress to gate reviews`

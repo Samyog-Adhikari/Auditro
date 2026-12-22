@@ -1,4 +1,5 @@
 """Admin Activity Monitor service and CSV exporter."""
+
 from __future__ import annotations
 
 import csv
@@ -24,6 +25,7 @@ class ActivityService:
         filter_actor_id: str | None = None,
         action: str | None = None,
         entity_type: str | None = None,
+        client_id: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
         limit: int = 100,
@@ -35,6 +37,7 @@ class ActivityService:
             actor_id=filter_actor_id,
             action=action,
             entity_type=entity_type,
+            client_id=client_id,
             date_from=date_from,
             date_to=date_to,
             limit=limit,
@@ -50,6 +53,7 @@ class ActivityService:
                     "Time (KTM)",
                     "Date (BS)",
                     "Staff",
+                    "Client",
                     "Action",
                     "Entity Type",
                     "Entity ID",
@@ -62,6 +66,7 @@ class ActivityService:
                         format_ktm(item.at),
                         format_bs(item.at),
                         item.actor_name,
+                        item.client_code or "",
                         item.action,
                         item.entity_type,
                         item.entity_id,

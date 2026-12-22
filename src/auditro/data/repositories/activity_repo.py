@@ -1,4 +1,5 @@
 """Repository for querying and appending to immutable activity_log."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,6 +21,7 @@ class ActivityRepository:
         actor_id: str | None = None,
         action: str | None = None,
         entity_type: str | None = None,
+        client_id: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
         limit: int = 100,
@@ -27,7 +29,9 @@ class ActivityRepository:
         """Query activity_log ordered newest-first with optional filters."""
         query: Any = (
             self.gateway.client.table("activity_log")
-            .select("id,at,actor_id,actor_name,action,entity_type,entity_id,client_id,summary")
+            .select(
+                "id,at,actor_id,actor_name,action,entity_type,entity_id,client_id,summary,clients(code)"
+            )
             .order("at", desc=True)
             .limit(limit)
         )
@@ -37,6 +41,8 @@ class ActivityRepository:
             query = query.eq("action", action)
         if entity_type:
             query = query.eq("entity_type", entity_type)
+        if client_id:
+            query = query.eq("client_id", client_id)
         if date_from is not None:
             query = query.gte("at", date_from.isoformat())
         if date_to is not None:
@@ -44,7 +50,19 @@ class ActivityRepository:
 
         res = query.execute()
         rows: list[dict[str, Any]] = getattr(res, "data", None) or []
-        return [ActivityItemDTO.model_validate(row) for row in rows]
+        return [
+            ActivityItemDTO.model_validate(
+                {
+                    **row,
+                    "client_code": (
+                        row.get("clients", {}).get("code")
+                        if isinstance(row.get("clients"), dict)
+                        else None
+                    ),
+                }
+            )
+            for row in rows
+        ]
 
     def append_activity(
         self,
