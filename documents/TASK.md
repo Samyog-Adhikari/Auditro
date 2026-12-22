@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 completes the firm-wide Master Task catalogue; M12-T2 completes dated Daily Task assignment and reassignment.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 and M12-T2 complete the firm-wide Master Task catalogue and dated Daily Task assignment. M12-T3 connects ticket review to OCR verification.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -360,7 +360,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** Managers can create, edit, pause, and reactivate catalogue entries; seniors can review them; all writes go through `TaskService`. Live Supabase persistence is checked under `M11-T2`.
   - **Commit:** `feat(tasks): complete Master Task management`
 
-- [ ] **M12-T2: Add Manager Assignment to the Daily Task Board**
+- [x] **M12-T2: Add Manager Assignment to the Daily Task Board**
   - **Owner:** Desktop UI + Core / Services
   - **Depends On:** `M2-T1`, `M2-T2`, `M12-T1`
   - **Files:** `src/auditro/ui/views/daily_tasks_view.py`, `src/auditro/services/task_service.py`, `supabase/migrations/0003_task_assignment_guards.sql`, `tests/ui/test_m2_tasks_ui.py`

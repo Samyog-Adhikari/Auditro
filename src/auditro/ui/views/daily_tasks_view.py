@@ -51,6 +51,7 @@ class DailyTasksView(QWidget):
         self.task_service = task_service
         self.actor = actor
         self._all_items: list[DailyTaskDTO] = []
+        self._staff: list[UserProfileDTO] | None = None
         self._scope = "all"
         self._metric_values: dict[str, QLabel] = {}
 
@@ -167,8 +168,10 @@ class DailyTasksView(QWidget):
         self.apply_permissions()
 
     def apply_permissions(self) -> None:
-        """Show Admin/Manager task generation button."""
-        self.generate_btn.setVisible(self.actor.role in {"admin", "manager"})
+        """Show manager-only actions to Admin and Manager roles."""
+        can_manage = self.actor.role in {"admin", "manager"}
+        self.generate_btn.setVisible(can_manage)
+        self._can_manage = can_manage
 
     def selected_date(self) -> date:
         """Return currently selected AD date."""
@@ -306,6 +309,13 @@ class DailyTasksView(QWidget):
                 done_btn.clicked.connect(lambda _c=False, t=task: self._transition(t, "Done"))
                 action_layout.addWidget(done_btn)
 
+            if self._can_manage and task.status not in {"Done", "Cancelled"}:
+                assign_label = "Reassign" if task.assigned_to is not None else "Assign"
+                assign_btn = QPushButton(assign_label)
+                assign_btn.setProperty("secondary", True)
+                assign_btn.clicked.connect(lambda _c=False, t=task: self._assign_task(t))
+                action_layout.addWidget(assign_btn)
+
             if task.gate != "general":
                 check_btn = QPushButton("Check")
                 check_btn.setProperty("secondary", True)
@@ -408,5 +418,81 @@ class DailyTasksView(QWidget):
             task,
             reason.strip(),
             on_success=lambda _t: self.refresh(),
+            on_error=self._show_warning,
+        )
+
+    def _assign_task(self, task: DailyTaskDTO) -> None:
+        """Load active staff, then let a manager assign or reassign this dated task."""
+        if self._staff is not None:
+            self._show_assignment_dialog(task, self._staff)
+            return
+
+        run_in_background(
+            self.task_service.list_staff,
+            on_success=lambda staff: self._cache_staff_and_assign(task, staff),
+            on_error=self._show_warning,
+        )
+
+    def _cache_staff_and_assign(
+        self, task: DailyTaskDTO, staff: list[UserProfileDTO]
+    ) -> None:
+        self._staff = staff
+        self._show_assignment_dialog(task, staff)
+
+    def _show_assignment_dialog(
+        self, task: DailyTaskDTO, staff: list[UserProfileDTO]
+    ) -> None:
+        if not staff:
+            QMessageBox.information(self, "No active staff", "There are no active staff to assign.")
+            return
+
+        base_labels = [f"{member.full_name} · {member.role.title()}" for member in staff]
+        labels = [
+            f"{label} · {member.email}" if base_labels.count(label) > 1 else label
+            for label, member in zip(base_labels, staff, strict=True)
+        ]
+        current_index = next(
+            (index for index, member in enumerate(staff) if member.id == task.assigned_to),
+            0,
+        )
+        selected, accepted = QInputDialog.getItem(
+            self,
+            "Assign Daily Task",
+            f"Choose an assignee for {task.task_code} · {task.title}:",
+            labels,
+            current_index,
+            False,
+        )
+        if not accepted:
+            return
+
+        assignee = staff[labels.index(selected)]
+        if assignee.id == task.assigned_to:
+            return
+
+        reason = ""
+        if task.assigned_to is not None:
+            reason, accepted = QInputDialog.getText(
+                self,
+                "Reassignment reason",
+                f"Why is {task.task_code} moving to {assignee.full_name}?",
+            )
+            if not accepted:
+                return
+            if not reason.strip():
+                QMessageBox.warning(
+                    self,
+                    "Reason required",
+                    "Enter a reason before changing the task owner.",
+                )
+                return
+
+        run_in_background(
+            self.task_service.assign_task,
+            self.actor,
+            task.id,
+            assignee.id,
+            reason.strip(),
+            on_success=lambda _task: self.refresh(),
             on_error=self._show_warning,
         )
