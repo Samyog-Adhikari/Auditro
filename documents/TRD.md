@@ -267,7 +267,7 @@ Coverage gates: **≥90%** on `rules/`, `core/state_machine.py`, `core/task_stat
 
 ## 9. Proposed M14 Data and Runtime Contracts (Phase 1)
 
-These are planning contracts only. Final columns, policy expressions, and RPC signatures are confirmed during the approved task before a numbered migration is written.
+The Drive intake table and RPC contracts in §9.1 are implemented in migrations `0010` and `0011`; live Supabase RLS and worker behavior still need owner-project validation. Contracts in §9.2 and §9.3 remain planned and should be finalized in their task before each numbered migration is written.
 
 ### 9.1 Drive Link Intake and Gate Worker
 

@@ -74,7 +74,7 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`.
 
 ### 6.3 Planned M14 Workspace and Drive Link Features
-The proposed M14 scope is defined by US-12 through US-21. It adds Drive-link Gate intake, compliance deadlines, requested documents, folder batch checking, Windows notifications, Daily Task comments, global search, scanner watch folders, time tracking, and leave handover. It is Phase 1 planning only until the owner approves the plan.
+The owner-approved M14 scope is defined by US-12 through US-21. It adds Drive-link Gate intake, compliance deadlines, requested documents, folder batch checking, Windows notifications, Daily Task comments, global search, scanner watch folders, time tracking, and leave handover. Implementation and live validation are tracked by Task ID in `TASK.md`.
 
 ## 7. User Stories & Acceptance Criteria
 
@@ -136,9 +136,9 @@ The proposed M14 scope is defined by US-12 through US-21. It adds Drive-link Gat
 - **AC2:** Never create public Drive share links.
 - **AC3:** Logs contain IDs/codes/event types only — never PANs, names, amounts, or file contents.
 
-## 7.1 Planned M14 User Stories — Phase 1 Review
+## 7.1 Approved M14 User Stories
 
-These requirements are proposed for review before implementation. They extend the existing Windows desktop and Supabase product; they do not introduce a web app or a second rules engine.
+These approved requirements extend the existing Windows desktop and Supabase product. Implementation proceeds one Task ID at a time; no web app or second rules engine is introduced.
 
 ### US-12 Drive Link Gate — App and Email
 - **AC1:** In the desktop app, authenticated staff paste a Google Drive link and choose an accessible client and gate. The app resolves and validates the file, then calls the same Python `TicketService`, extractor, history context, and deterministic rule engine used by Check File.

@@ -63,7 +63,7 @@ A task is done when: code implemented in proper module boundary, tests pass (`ru
 
 ## 7. Instructions for Coding Agents
 
-1. Work task by task per [TASK.md](TASK.md), milestone by milestone (`M0` → `M14`). The M14 document plan requires owner approval before code work begins.
+1. Work task by task per [TASK.md](TASK.md), milestone by milestone (`M0` → `M14`). M14 Phase 1 is owner-approved; implement one Task ID at a time and keep live Supabase/Drive/mail validation pending until it is run.
 2. Never re-introduce Docker, Flask, Jinja2, HTMX, Redis, Celery, SQLite, or Ollama.
 3. Never invent tax rates, thresholds, or deadlines — mark them `CONFIRM`.
 4. Keep changes small and strictly inside the declared task scope.

@@ -55,7 +55,7 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | M12 Online Workflow Completion | Firm-wide task catalogue, assignment, routing, guarded review actions, and atomic ticket submission | Managers maintain daily work and reviewers use role-checked actions; live RPC validation awaits Supabase configuration |
 | M14 Drive Link & Workspace Features | Shared app/email Drive Link Gate and nine firm workflow additions | Each feature has an approved task, passing regression checks, and owner-provided Supabase/Drive/mail validation where required |
 
-M14 is a proposed plan only. The full acceptance criteria and dependencies are in `PRD.md` and `TASK.md`; implementation starts after owner approval.
+The owner approved M14 Phase 1. Implementation is underway one Task ID at a time; live Supabase, Drive, and mail behavior is reported only after owner-project validation. The acceptance criteria and dependencies are in `PRD.md` and `TASK.md`.
 
 ## Note on Previous Web Prototype
 

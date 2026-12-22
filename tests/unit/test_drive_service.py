@@ -94,6 +94,172 @@ def test_drive_oauth_download_upload_and_unlink(tmp_path: Path) -> None:
             )
 
 
+@pytest.mark.parametrize(
+    ("link", "expected_file_id"),
+    [
+        ("https://drive.google.com/file/d/file_123-ABC/view", "file_123-ABC"),
+        ("https://drive.google.com/open?id=file_123-ABC", "file_123-ABC"),
+        ("https://docs.google.com/spreadsheets/d/file_123-ABC/edit#gid=0", "file_123-ABC"),
+    ],
+)
+def test_parse_drive_file_links(link: str, expected_file_id: str) -> None:
+    assert DriveService.parse_file_id(link) == expected_file_id
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://drive.google.com/file/d/file_123-ABC/view",
+        "https://drive.google.com/drive/folders/folder_123",
+        "https://drive.google.com.evil.example/file/d/file_123-ABC/view",
+        "https://example.com/?url=https://drive.google.com/file/d/file_123-ABC",
+        "https://docs.google.com/document/d/invalid%2Fid/edit",
+    ],
+)
+def test_parse_drive_file_links_rejects_untrusted_or_non_file_urls(link: str) -> None:
+    with pytest.raises(GateError) as error:
+        DriveService.parse_file_id(link)
+    assert error.value.code == "DRIVE_LINK_INVALID"
+
+
+def test_resolve_drive_file_checks_metadata_and_client_parent_chain() -> None:
+    responses = {
+        "/drive/v3/files/file_123-ABC": {
+            "id": "file_123-ABC",
+            "name": "bill.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "parents": ["folder_child"],
+            "driveId": "shared_drive_1",
+            "headRevisionId": "revision_3",
+            "md5Checksum": "0123456789abcdef0123456789abcdef",
+            "modifiedTime": "2026-12-21T10:00:00Z",
+            "size": "4096",
+            "capabilities": {"canDownload": True},
+        },
+        "/drive/v3/files/folder_child": {
+            "id": "folder_child",
+            "name": "Inbox",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": ["client_folder"],
+            "driveId": "shared_drive_1",
+            "capabilities": {"canDownload": False},
+        },
+        "/drive/v3/files/client_folder": {
+            "id": "client_folder",
+            "name": "Acme",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": ["shared_drive_root"],
+            "driveId": "shared_drive_1",
+            "capabilities": {"canDownload": False},
+        },
+    }
+    requests: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        data = responses.get(request.url.path)
+        return httpx.Response(200, json=data) if data else httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    metadata = DriveService().resolve_client_file(
+        drive_link="https://drive.google.com/file/d/file_123-ABC/view",
+        client_folder_id="client_folder",
+        access_token="worker-token",
+        client=client,
+    )
+
+    assert metadata.id == "file_123-ABC"
+    assert metadata.revision_id == "revision_3"
+    assert metadata.md5_checksum == "0123456789abcdef0123456789abcdef"
+    assert metadata.size_bytes == 4096
+    assert len(requests) == 3
+    assert requests[0].headers["Authorization"] == "Bearer worker-token"
+    client.close()
+
+
+def test_resolve_drive_file_rejects_wrong_client_and_unsupported_mime() -> None:
+    wrong_client = {
+        "id": "file_123-ABC",
+        "name": "bill.xlsx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "parents": ["other_folder"],
+        "capabilities": {"canDownload": True},
+        "size": "100",
+    }
+
+    def _wrong_folder(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/file_123-ABC"):
+            return httpx.Response(200, json=wrong_client)
+        return httpx.Response(
+            200,
+            json=(
+                {
+                    "id": "other_folder",
+                    "name": "Other client",
+                    "mimeType": "application/vnd.google-apps.folder",
+                    "parents": [],
+                    "driveId": "shared_drive_1",
+                    "capabilities": {"canDownload": False},
+                }
+                if request.url.path.endswith("/other_folder")
+                else {
+                    "id": "client_folder",
+                    "name": "Client",
+                    "mimeType": "application/vnd.google-apps.folder",
+                    "parents": [],
+                    "driveId": "shared_drive_1",
+                    "capabilities": {"canDownload": False},
+                }
+            ),
+        )
+
+    wrong_client_http = httpx.Client(transport=httpx.MockTransport(_wrong_folder))
+    with pytest.raises(AccessDeniedError) as wrong_error:
+        DriveService().resolve_client_file(
+            drive_link="https://drive.google.com/file/d/file_123-ABC/view",
+            client_folder_id="client_folder",
+            access_token="worker-token",
+            client=wrong_client_http,
+        )
+    assert wrong_error.value.code == "DRIVE_WRONG_CLIENT"
+    wrong_client_http.close()
+
+    unsupported = dict(wrong_client)
+    unsupported["mimeType"] = "application/pdf"
+    unsupported_http = httpx.Client(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=unsupported))
+    )
+    with pytest.raises(GateError) as unsupported_error:
+        DriveService().resolve_client_file(
+            drive_link="https://drive.google.com/file/d/file_123-ABC/view",
+            client_folder_id="client_folder",
+            access_token="worker-token",
+            client=unsupported_http,
+        )
+    assert unsupported_error.value.code == "DRIVE_UNSUPPORTED_FILE"
+    unsupported_http.close()
+
+
+def test_download_file_uses_pinned_drive_revision(tmp_path: Path) -> None:
+    calls: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, content=b"XLSX-BYTES")
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    path = DriveService().download_file(
+        access_token="worker-token",
+        file_id="file_123-ABC",
+        revision_id="revision_3",
+        dest_path=tmp_path / "bill.xlsx",
+        client=client,
+    )
+    assert path.read_bytes() == b"XLSX-BYTES"
+    assert calls[0].url.path.endswith("/files/file_123-ABC/revisions/revision_3")
+    client.close()
+
+
 def test_n8n_workflows_valid_json_structure() -> None:
     expected = {
         "mail_intake.json",

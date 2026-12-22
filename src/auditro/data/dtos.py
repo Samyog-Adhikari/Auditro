@@ -199,6 +199,31 @@ class IntakeRequestDTO(BaseModel, frozen=True):
     completed_at: datetime | None = None
 
 
+class EmailIntakeAuthorizationDTO(BaseModel, frozen=True):
+    """Server-side identity and client authorization result for an email request."""
+
+    request_id: str
+    authorized: bool
+    actor_id: str | None = None
+    client_id: str | None = None
+    safe_error_code: str | None = None
+
+
+class DriveFileMetadataDTO(BaseModel, frozen=True):
+    """Metadata pinned from a Drive file after its parent chain is authorized."""
+
+    id: str
+    name: str
+    mime_type: str
+    parents: list[str] = Field(default_factory=list)
+    drive_id: str | None = None
+    revision_id: str | None = None
+    md5_checksum: str | None = None
+    modified_time: datetime | None = None
+    size_bytes: int | None = None
+    can_download: bool = False
+
+
 class TicketSummaryDTO(BaseModel, frozen=True):
     """Ticket queue row summary."""
 

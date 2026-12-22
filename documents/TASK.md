@@ -8,7 +8,7 @@
 
 ## 1. Execution Rules & Non-Negotiables
 
-1. **Work milestone by milestone (`M0` → `M14`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue. M14 is a document-only proposal until the owner approves Phase 1.
+1. **Work milestone by milestone (`M0` → `M14`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 and M14 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue. The owner approved M14 Phase 1; implementation is underway with `#bill` first.
 2. **Hard Technology Constraints (v0.3):**
    - **Windows Desktop `.exe`:** Python 3.12 (`uv`) + **PySide6 (Qt 6)** + **PyInstaller (`--onedir`)** + **Inno Setup**.
    - **No Docker, no SQLite, no Redis, no Celery, no Ollama, no Flask/Jinja2/HTMX/Next.js.**
@@ -315,7 +315,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits the original PRD scope. M14 contains the proposed Drive Link Gate and nine workspace additions and is awaiting Phase 1 approval.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits the original PRD. The owner approved M14 Phase 1; M14-T1 and M14-T2 are implemented locally and await live Supabase validation.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -547,7 +547,7 @@ The initial task plan marked several milestones complete before all acceptance c
 
 ## 9. Proposed Drive Link Gate and Workspace Expansion (M14)
 
-**Phase 1 status: documentation plan only. Stop here for owner review/approval. Do not implement code or migrations until approval.** Phase 2 starts with `#bill`, one task at a time, and each claimed capability must have runnable code, numbered SQL where needed, n8n JSON where needed, unit/integration/UI regressions, and user-run results before it is called working.
+**Phase 1 is approved by the owner.** Phase 2 is underway with `#bill`, one task at a time. Each capability needs runnable code, numbered SQL where needed, n8n JSON where needed, unit/integration/UI regressions, and live owner-project results before it is called fully working. M14-T1 and M14-T2 have local implementation and test coverage; their Supabase integration tests remain pending the owner's test project configuration.
 
 ### 9.1 Unfinished or Untested Work Affecting Drive Link Gate
 
@@ -565,7 +565,7 @@ These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mai
 
 ### 9.2 Drive Link Gate — `#bill` First
 
-- [ ] **M14-T1: Add Idempotent Drive Intake Requests for `#bill`**
+- [ ] **M14-T1: Add Idempotent Drive Intake Requests for `#bill`** *(local code and tests implemented; live Supabase validation pending)*
   - **Owner:** Core / DB + Services
   - **Depends On:** Owner approval, `M11-T2`, `M12-T7`, `M12-T9`, `M13-T1`, `M13-T3`, `M13-T10`
   - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/intake_service.py`, `supabase/migrations/0010_drive_gate_intake_requests.sql`
@@ -573,10 +573,10 @@ These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mai
   - **Done When:** The same request key can be retried without duplicate rows, only an authorized worker can claim a pending request, and app/email requests have typed states for processing, NeedsVerification, ready for senior review, and safe failure.
   - **Commit:** `feat(intake): add idempotent Drive gate requests`
 
-- [ ] **M14-T2: Verify Staff, Client, and Drive File Authorization**
+- [ ] **M14-T2: Verify Staff, Client, and Drive File Authorization** *(local code and tests implemented; live Supabase validation pending)*
   - **Owner:** Core / Services + Drive
   - **Depends On:** `M14-T1`, `M13-T3`, `M13-T12`
-  - **Files:** `src/auditro/services/{intake_service.py,drive_service.py}`, `src/auditro/data/repositories/**`, `supabase/migrations/**`
+  - **Files:** `src/auditro/services/{intake_service.py,drive_service.py}`, `src/auditro/data/repositories/intake_repo.py`, `supabase/migrations/0011_drive_gate_authorization.sql`, `tests/unit/test_drive_service.py`, `tests/integration/test_intake_rpc.py`
   - **Details:** Accept only canonical Google Drive/Docs links; require active exact company-email profile match, client membership, requested client-code match, and Drive parent-chain match under the configured Shared Drive folder. Pin file metadata and return non-disclosing errors.
   - **Done When:** Forged/unknown/inactive senders, wrong client/folder, invalid link, denied access, unsupported MIME, unsafe file, and stale/missing revision cases are rejected or held without exposing other-client data.
   - **Commit:** `feat(drive): validate Drive link identity and access`

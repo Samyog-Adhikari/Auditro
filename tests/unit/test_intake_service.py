@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 
 from auditro.core.exceptions import AccessDeniedError, GateError
-from auditro.data.dtos import ClientDTO, IntakeRequestDTO, UserProfileDTO
+from auditro.data.dtos import (
+    ClientDTO,
+    DriveFileMetadataDTO,
+    EmailIntakeAuthorizationDTO,
+    IntakeRequestDTO,
+    UserProfileDTO,
+)
 from auditro.data.repositories.intake_repo import IntakeRepository
 from auditro.services.intake_service import IntakeService
 
@@ -175,6 +181,7 @@ def test_intake_repository_calls_idempotent_app_rpc() -> None:
                 "p_request_key": "app-request-0001",
                 "p_message_id": None,
                 "p_sender_email": None,
+                    "p_sender_authenticated": False,
                 "p_client_id": "00000000-0000-0000-0000-000000000002",
                 "p_client_code": "ACME01",
                 "p_gate": "bill",
@@ -182,3 +189,59 @@ def test_intake_repository_calls_idempotent_app_rpc() -> None:
             },
         )
     ]
+
+
+def test_intake_repository_resolves_email_authorization() -> None:
+    gateway = _FakeGateway(
+        EmailIntakeAuthorizationDTO(
+            request_id="00000000-0000-0000-0000-000000000003",
+            authorized=True,
+            actor_id="00000000-0000-0000-0000-000000000001",
+            client_id="00000000-0000-0000-0000-000000000002",
+        ).model_dump(mode="json")
+    )
+    repo = IntakeRepository(gateway=gateway)  # type: ignore[arg-type]
+
+    authorization = repo.authorize_email_request(
+        request_id="00000000-0000-0000-0000-000000000003",
+        claim_token="00000000-0000-0000-0000-000000000004",
+    )
+
+    assert authorization.authorized is True
+    assert authorization.actor_id == "00000000-0000-0000-0000-000000000001"
+    assert gateway.client.rpc_calls == [
+        (
+            "authorize_email_intake",
+            {
+                "p_request_id": "00000000-0000-0000-0000-000000000003",
+                "p_claim_token": "00000000-0000-0000-0000-000000000004",
+            },
+        )
+    ]
+
+
+def test_intake_service_uses_drive_service_for_app_link_authorization() -> None:
+    class _FakeDriveService:
+        def resolve_client_file(self, **kwargs: object) -> DriveFileMetadataDTO:
+            assert kwargs["drive_link"] == "https://drive.google.com/file/d/file_123/view"
+            assert kwargs["client_folder_id"] == "client-folder-123"
+            assert kwargs["user_email"] == "staff@example.com"
+            return DriveFileMetadataDTO(
+                id="file_123",
+                name="bill.xlsx",
+                mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+
+    client = _client().model_copy(update={"drive_folder_id": "client-folder-123"})
+    service = IntakeService(
+        repo=_FakeIntakeRepo(),  # type: ignore[arg-type]
+        drive_service=_FakeDriveService(),  # type: ignore[arg-type]
+    )
+
+    result = service.resolve_app_drive_file(
+        _profile(),
+        client=client,
+        drive_link="https://drive.google.com/file/d/file_123/view",
+    )
+
+    assert result.id == "file_123"
