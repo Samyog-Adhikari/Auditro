@@ -1,6 +1,7 @@
 """Supabase repository for clients and client_services."""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from auditro.core.exceptions import GateError
@@ -67,7 +68,7 @@ class ClientRepository:
         out: list[ClientServiceDTO] = []
         for r in rows:
             r_copy = dict(r)
-            r_copy["default_rate"] = f"{float(r_copy.get('default_rate', 0)):.2f}"
+            r_copy["default_rate"] = self._format_rate(r_copy.get("default_rate", "0.00"))
             out.append(ClientServiceDTO.model_validate(r_copy))
         return out
 
@@ -78,5 +79,10 @@ class ClientRepository:
         if not rows:
             raise GateError("Failed to save client service.")
         row = dict(rows[0])
-        row["default_rate"] = f"{float(row.get('default_rate', 0)):.2f}"
+        row["default_rate"] = self._format_rate(row.get("default_rate", "0.00"))
         return ClientServiceDTO.model_validate(row)
+
+    @staticmethod
+    def _format_rate(value: object) -> str:
+        """Format database NUMERIC values without a binary float conversion."""
+        return f"{Decimal(str(value or '0.00')):.2f}"

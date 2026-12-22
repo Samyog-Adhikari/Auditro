@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits and closes remaining documented feature scope.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits and closes remaining documented feature scope.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -510,13 +510,13 @@ The initial task plan marked several milestones complete before all acceptance c
   - **Done When:** A clean Windows install can sign in, use configured OCR, and update from a signed-off release; pilot checks are recorded with owner-provided Supabase settings.
   - **Commit:** `build(release): complete installer and pilot readiness`
 
-- [ ] **M13-T9: Complete Client, Service, and Staff Administration**
+- [x] **M13-T9: Complete Client and Service Catalogue Lifecycle**
   - **Owner:** Core / Services + Desktop UI + Core / DB
   - **Depends On:** `M1-T1`, `M11-T2`
-  - **Files:** `src/auditro/data/{dtos.py,repositories/client_repo.py}`, `src/auditro/services/client_service.py`, `src/auditro/ui/views/{clients_view.py,users_view.py}`, `supabase/migrations/**`
-  - **Details:** Finish client and service catalogue create/edit/archive flows, client team membership, and admin staff role/active-state management. Audit every mutation and enforce RLS for client-scoped files and tickets.
-  - **Done When:** Authorized users can maintain client and service records, Admin can onboard/deactivate/reassign staff, and each change is auditable without leaking client data across memberships.
-  - **Commit:** `feat(admin): complete client and staff management`
+  - **Files:** `src/auditro/data/repositories/client_repo.py`, `src/auditro/services/client_service.py`, `src/auditro/ui/views/clients_view.py`, `supabase/migrations/0009_client_catalog_activity.sql`
+  - **Details:** Finish client and service catalogue create/edit/archive flows. Audit every mutation and enforce RLS for client-scoped files and tickets.
+  - **Done When:** Authorized users can create, edit, and deactivate client and service records, and each change is auditable without logging client values. Live RLS behavior remains tracked under `M11-T2`.
+  - **Commit:** `feat(clients): complete client and service catalogue management`
 
 - [ ] **M13-T10: Add Ticket Resubmission and Round Comparison**
   - **Owner:** Core / Services + Desktop UI + Core / DB
@@ -533,3 +533,11 @@ The initial task plan marked several milestones complete before all acceptance c
   - **Details:** Carry the selected Daily Task into Check File and atomically link its ticket. Add the Master Task checklist and Daily Task notes/comments while preserving manager assignment controls and ownership visibility.
   - **Done When:** A gated task moves through its review states with the linked ticket and finishes only after the correct ticket outcome; non-gate tasks can be completed directly with an auditable note.
   - **Commit:** `feat(tasks): link daily task progress to gate reviews`
+
+- [ ] **M13-T12: Add Admin Staff and Client Access Management**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M1-T1`, `M11-T2`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/users_view.py`, `supabase/migrations/**`
+  - **Details:** Let Admin manage staff roles and active state, client team membership, and deactivation handoff. Keep privileged Auth operations server-side and record safe activity events.
+  - **Done When:** Admin can onboard and deactivate staff, assign roles/client access, and verify inactive users lose access through RLS.
+  - **Commit:** `feat(admin): manage staff roles and client access`
