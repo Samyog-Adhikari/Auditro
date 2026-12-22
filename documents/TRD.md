@@ -267,7 +267,7 @@ Coverage gates: **≥90%** on `rules/`, `core/state_machine.py`, `core/task_stat
 
 ## 9. Proposed M14 Data and Runtime Contracts (Phase 1)
 
-The Drive intake table and RPC contracts in §9.1 are implemented in migrations `0010` and `0011`; live Supabase RLS and worker behavior still need owner-project validation. Contracts in §9.2 and §9.3 remain planned and should be finalized in their task before each numbered migration is written.
+The Drive intake table and authorization contracts are implemented in migrations `0010` and `0011`. The headless worker and its server-only result/retry RPC are implemented locally in `src/auditro/worker/` and migration `0012`; live Supabase RLS, SQL execution, Google Drive access, and Windows supervision still need owner-project validation. PDF/photo OCR and the desktop verification handoff remain blocked on M13-T1, because the current shared `TicketService.check_local_file` supports XLSX only. Contracts in §9.2 and §9.3 remain planned and should be finalized in their task before each numbered migration is written.
 
 ### 9.1 Drive Link Intake and Gate Worker
 
@@ -275,7 +275,7 @@ Add a RLS-protected `intake_requests` table with: `id`, `channel` (`app`/`email`
 
 Add atomic `create_intake_request` and `claim_intake_request`/completion RPCs. Claims use row locks, a lease, attempt limits, and idempotency checks. App inserts use the signed-in JWT. The automation-PC worker uses its server credential; n8n may use the same PC-only credential only to call the narrow email-intake RPC. RLS allows staff to view only their own authorized request, while server-role access is limited to those automation processes on the single PC.
 
-Add `src/auditro/worker/gate_worker.py` and `src/auditro/services/intake_service.py`. The worker downloads a Drive object only after active-profile, authenticated-company-email, client-membership, requested-code, and Drive-parent checks. It calls the same `TicketService`/pure rule engine, persists a ticket or new round, stores safe reply text, then lets n8n send the mail reply. n8n must not use Execute Command and must not decide a gate result.
+The local worker lives in `src/auditro/worker/` and uses `GateWorkerSettings`, a keyring-backed Supabase worker credential, a Google service-account token provider, `WorkerIntakeRepository`, and the existing `DriveService`/`TicketService`. It downloads a Drive object only after active-profile, authenticated-company-email, client-membership, requested-code, and Drive-parent checks. It pins the source revision and MD5, verifies the downloaded bytes, calls the same `TicketService`/pure rule engine, and persists a ticket or new round plus safe reply text through the server-only atomic RPC in migration `0012`. The worker retries bounded transient failures under a lease. A pass sets `ReadyForApproval` and never approves the ticket. n8n must not use Execute Command and must not decide a gate result. The current bill pipeline accepts XLSX only; M13-T1 must complete multi-format OCR/extraction before scan verification can be connected end to end.
 
 ### 9.2 Workspace Records and RPCs
 

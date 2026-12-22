@@ -581,12 +581,12 @@ These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mai
   - **Done When:** Forged/unknown/inactive senders, wrong client/folder, invalid link, denied access, unsupported MIME, unsafe file, and stale/missing revision cases are rejected or held without exposing other-client data.
   - **Commit:** `feat(drive): validate Drive link identity and access`
 
-- [ ] **M14-T3: Process `#bill` Requests in the Headless Python Worker**
+- [ ] **M14-T3: Process `#bill` Requests in the Headless Python Worker** *(local worker and tests implemented; live Supabase/Drive validation pending; scan support blocked on M13-T1)*
   - **Owner:** Core / Worker + Pipeline
   - **Depends On:** `M14-T1`, `M14-T2`, `M12-T7`, `M13-T1`, `M13-T10`
-  - **Files:** `src/auditro/worker/**`, `src/auditro/services/{intake_service.py,ticket_service.py}`, `src/auditro/data/repositories/**`
-  - **Details:** Add a headless worker supervised on the automation PC. It claims a leased request, fetches the pinned Drive source, calls the existing `TicketService` and rules, creates round 1 or appends a corrected-file round, persists findings and safe reply text, and releases/retries the lease. No n8n Execute Command and no second rule implementation.
-  - **Done When:** The worker is idempotent under retry, saves NeedsVerification rather than passing low-confidence evidence, cannot auto-approve, and returns clear structured error codes for every failed stage.
+  - **Files:** `src/auditro/worker/**`, `src/auditro/services/{intake_service.py,ticket_service.py}`, `src/auditro/data/{dtos.py,repositories/**}`, `supabase/migrations/0012_drive_gate_worker.sql`, `tests/{unit/test_gate_worker.py,integration/test_intake_rpc.py}`, `documents/{TRD.md,OPERATIONS.md,DRIVE_INTEGRATION.md}`
+  - **Details:** Add a headless worker supervised on the automation PC. It claims a leased request, rechecks authorization, pins and downloads the Drive revision, verifies the local checksum, calls the existing `TicketService` and rules, creates round 1 or appends a corrected-file round, persists findings and safe reply text, and releases/retries the lease. Ticket persistence is atomic and bound to the authorized request actor/client. No n8n Execute Command and no second rule implementation. Current `TicketService` accepts XLSX only; PDF/photo OCR and app-side field verification depend on completing M13-T1 and are not claimed by this worker task.
+  - **Done When:** Local worker tests and all existing regression tests pass; configured Supabase integration proves retry/replay idempotency, a corrected revision makes a new round on the same non-final ticket, low-confidence evidence lands in NeedsVerification, and a passing result remains ReadyForApproval until a senior approves it. Live checks remain pending until the owner runs them against a dedicated Supabase test project and reports results.
   - **Commit:** `feat(worker): process Drive gate intake requests`
 
 - [ ] **M14-T4: Add Verified n8n Mail Intake and Threaded Reply**

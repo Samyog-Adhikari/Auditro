@@ -1,4 +1,5 @@
 """Frozen typed DTOs shared between services and PySide6 UI (TASK.md §3)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -199,6 +200,13 @@ class IntakeRequestDTO(BaseModel, frozen=True):
     completed_at: datetime | None = None
 
 
+class ClaimedIntakeRequestDTO(IntakeRequestDTO):
+    """Intake request with the worker-only claim lease token."""
+
+    claim_token: str
+    lease_until: datetime
+
+
 class EmailIntakeAuthorizationDTO(BaseModel, frozen=True):
     """Server-side identity and client authorization result for an email request."""
 
@@ -238,6 +246,17 @@ class TicketSummaryDTO(BaseModel, frozen=True):
     submitted_by_name: str = ""
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class IntakeTicketResultDTO(BaseModel, frozen=True):
+    """Ticket and reply envelope returned by the worker persistence RPC."""
+
+    ticket: TicketSummaryDTO
+    round_id: str
+    round_no: int
+    needs_verification: bool = False
+    reply_text: str
+    replayed: bool = False
 
 
 class RoundDTO(BaseModel, frozen=True):
@@ -318,5 +337,3 @@ class ReportSummaryDTO(BaseModel, frozen=True):
     avg_rounds: float = 1.0
     top_failed_rules: list[tuple[str, int]] = Field(default_factory=list)
     staff_completion: list[tuple[str, int, int]] = Field(default_factory=list)
-
-

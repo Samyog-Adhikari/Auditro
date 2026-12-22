@@ -61,11 +61,28 @@ Auditro runs as two simple parts:
 5. `n8n` mail or Drive workflow failing on the automation PC.
 6. Troubleshooting local Tesseract OCR (`eng` + `nep` `tessdata`).
 
-## 8. Planned M14 Drive Gate Worker and Workspace Operations
+## 8. M14 Drive Gate Worker and Workspace Operations
 
+- M14-T3 worker code is implemented locally. Apply migrations `0010_drive_gate_intake_requests.sql`, `0011_drive_gate_authorization.sql`, and `0012_drive_gate_worker.sql` to a dedicated Supabase test project before running the integration checks. Live behavior is pending owner validation.
 - Run the headless Python Gate Worker as a separately managed process on the single always-on automation PC. Windows Task Scheduler/service supervision may restart it; n8n must not call Execute Command.
-- Store worker Supabase service-role and Google Drive service credentials in that PC's protected credential store. They must never enter the staff `.exe`, desktop `.env`, git, or exported workflow JSON.
-- The worker claims `intake_requests` using an atomic lease RPC, validates active staff/company-email and client/folder authorization, pins Drive revision metadata, and calls the same Python ticket/rules services as the app. It writes safe result/reply codes and retries idempotently.
+- Store the Supabase worker key in Windows Credential Manager under service `auditro_gate_worker` and account equal to `AUDITOR_WORKER_WORKER_ID` (default `auditro-gate-worker`). Keep the Google service-account JSON in a directory readable only by the dedicated worker Windows account. Neither credential may enter the staff `.exe`, desktop `.env`, git, or exported workflow JSON.
+- Set `AUDITOR_WORKER_SUPABASE_URL` and `AUDITOR_WORKER_GOOGLE_SERVICE_ACCOUNT_FILE` in the worker process environment. `AUDITOR_WORKER_RULES_DIR` may point to the deployed rules directory; defaults to the repository rules directory. `AUDITOR_WORKER_SUPABASE_SECRET_KEY` is supported for dedicated test runs, while the persistent deployment key should come from Windows Credential Manager.
+- Example setup from the project root (run under the same Windows account that will supervise the worker):
+
+  ```powershell
+  $env:AUDITOR_WORKER_SUPABASE_URL = "https://<project-ref>.supabase.co"
+  $env:AUDITOR_WORKER_GOOGLE_SERVICE_ACCOUNT_FILE = "C:\ProgramData\Auditro\Secrets\drive-worker.json"
+  $env:AUDITOR_WORKER_WORKER_ID = "auditro-gate-worker"
+  python -c "import getpass, keyring; keyring.set_password('auditro_gate_worker', 'auditro-gate-worker', getpass.getpass('Supabase worker key: '))"
+  python -m auditro.worker --once
+  python -m auditro.worker
+  ```
+
+- The `--once` command processes at most one queued request and is suitable for a controlled smoke check. The no-argument command polls until stopped. Do not run against production while validating migrations or integration tests.
+- The worker claims `intake_requests` using an atomic lease RPC, validates active staff/company-email and client/folder authorization, pins Drive revision metadata, verifies the download checksum, and calls the same Python ticket/rules services as the app. It writes safe result/reply codes and retries idempotently. A pass creates `ReadyForApproval`; a senior approval remains a separate action.
+- The current bill checker accepts XLSX only. PDF/photo scans and app-side OCR verification require M13-T1; unsupported inputs receive a safe unsupported-file result until that work is complete.
+- Owner-run integration setup requires `AUDITOR_TEST_SUPABASE_URL`, `AUDITOR_TEST_SUPABASE_ANON_KEY`, `AUDITOR_TEST_SUPABASE_SERVICE_ROLE_KEY`, `AUDITOR_TEST_ACCESS_TOKEN`, `AUDITOR_TEST_CLIENT_ID`, and `AUDITOR_TEST_CLIENT_CODE`. Use an isolated test project with an active staff profile authorized for the test client. Then run `python -m pytest -q tests/integration/test_intake_rpc.py`; report the actual output before marking live validation complete.
+- Local checks: `python -m pytest -q tests/unit/test_gate_worker.py` and `python -m auditro.worker --help`. These do not validate Supabase SQL, Google credentials, or Windows Task Scheduler.
 - n8n handles company-mail envelope validation, unique message IDs, Supabase intake insertion, and threaded response delivery. It never downloads through arbitrary URLs, runs a shell command, or decides pass/fail.
 - Monitor worker heartbeat, oldest pending age, retry count, failure codes, and stale leases. Alert Admin when the queue stalls or a retry limit is reached. Do not put PANs, amounts, client names, file text, or private links in alerts.
 - Back up new intake, compliance, document-request, batch, and time-tracking tables with Supabase and the existing encrypted `pg_dump` process. Confirm a restore preserves unique constraints, RLS, RPCs, and append-only activity triggers.

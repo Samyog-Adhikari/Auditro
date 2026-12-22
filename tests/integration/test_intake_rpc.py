@@ -1,6 +1,8 @@
-"""Live Supabase checks for M14-T1. Use a dedicated test project, never production."""
+"""Live Supabase checks for M14 intake/worker. Use a dedicated test project only."""
+
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import Any
 from uuid import uuid4
@@ -66,10 +68,7 @@ def test_intake_is_idempotent_rls_scoped_and_worker_claim_is_atomic() -> None:
     assert first["status"] == "queued"
 
     visible = (
-        staff_client.table("intake_requests")
-        .select("id,status")
-        .eq("id", first["id"])
-        .execute()
+        staff_client.table("intake_requests").select("id,status").eq("id", first["id"]).execute()
     )
     assert [row["id"] for row in visible.data] == [first["id"]]
 
@@ -255,3 +254,131 @@ def test_email_intake_requires_authenticated_known_sender_and_client_access() ->
             "p_file_metadata": {},
         },
     ).execute()
+
+
+def test_worker_submission_is_idempotent_and_corrected_revision_opens_same_ticket() -> None:
+    """The worker RPC creates one ticket, replays safely, then adds a corrected round."""
+    staff_client, worker_client = _configured_clients()
+    client_code = os.environ["AUDITOR_TEST_CLIENT_CODE"].upper()
+    current_user = staff_client.auth.get_user(os.environ["AUDITOR_TEST_ACCESS_TOKEN"])
+    profile = _row(
+        staff_client.table("profiles")
+        .select("id,email,google_email")
+        .eq("id", str(current_user.user.id))
+        .limit(1)
+        .execute()
+    )
+    sender_email = str(profile.get("google_email") or profile["email"]).lower()
+    drive_file_id = f"auditro-worker-test-{uuid4().hex}"
+
+    def _claim_revision(revision_no: int) -> dict[str, Any]:
+        request_id = str(uuid4())
+        created = _row(
+            worker_client.rpc(
+                "create_intake_request",
+                {
+                    "p_channel": "email",
+                    "p_request_key": f"worker-result-{request_id}",
+                    "p_message_id": f"<{request_id}@integration.test>",
+                    "p_sender_email": sender_email,
+                    "p_sender_authenticated": True,
+                    "p_client_id": None,
+                    "p_client_code": client_code,
+                    "p_gate": "bill",
+                    "p_drive_file_id": drive_file_id,
+                },
+            ).execute()
+        )
+        claimed = _row(
+            worker_client.rpc(
+                "claim_intake_request",
+                {
+                    "p_worker_id": "integration-test",
+                    "p_lease_seconds": 120,
+                    "p_request_id": created["id"],
+                },
+            ).execute()
+        )
+        authorized = _row(
+            worker_client.rpc(
+                "authorize_email_intake",
+                {"p_request_id": created["id"], "p_claim_token": claimed["claim_token"]},
+            ).execute()
+        )
+        assert authorized["authorized"] is True
+        worker_client.rpc(
+            "pin_intake_file_metadata",
+            {
+                "p_request_id": created["id"],
+                "p_claim_token": claimed["claim_token"],
+                "p_file_metadata": {
+                    "drive_file_id": drive_file_id,
+                    "revision_id": f"revision-{revision_no}",
+                    "md5": f"{revision_no:032x}",
+                    "modified_at": f"2026-12-22T10:0{revision_no}:00Z",
+                    "filename": "test-bill.xlsx",
+                    "mime_type": (
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    ),
+                    "size_bytes": 4096,
+                },
+            },
+        ).execute()
+        return {"request_id": created["id"], "claim_token": claimed["claim_token"]}
+
+    first_claim = _claim_revision(1)
+    first_params = {
+        "p_request_id": first_claim["request_id"],
+        "p_claim_token": first_claim["claim_token"],
+        "p_date_bs": "2083-09-06",
+        "p_rule_set_version": "integration-test",
+        "p_passed": True,
+        "p_needs_verification": False,
+        "p_blockers": 0,
+        "p_majors": 0,
+        "p_minors": 0,
+        "p_infos": 0,
+        "p_findings": [],
+        "p_submission_data": {"integration_test": True},
+        "p_source_sha256": hashlib.sha256(b"revision one").hexdigest(),
+    }
+    first = _row(worker_client.rpc("submit_intake_check_result", first_params).execute())
+    replay = _row(worker_client.rpc("submit_intake_check_result", first_params).execute())
+    assert first["ticket"]["status"] == "ReadyForApproval"
+    assert first["round_no"] == 1
+    assert replay["ticket"]["id"] == first["ticket"]["id"]
+    assert replay["round_id"] == first["round_id"]
+    assert replay["replayed"] is True
+
+    second_claim = _claim_revision(2)
+    second = _row(
+        worker_client.rpc(
+            "submit_intake_check_result",
+            {
+                "p_request_id": second_claim["request_id"],
+                "p_claim_token": second_claim["claim_token"],
+                "p_date_bs": "2083-09-06",
+                "p_rule_set_version": "integration-test",
+                "p_passed": True,
+                "p_needs_verification": True,
+                "p_blockers": 0,
+                "p_majors": 0,
+                "p_minors": 0,
+                "p_infos": 0,
+                "p_findings": [
+                    {
+                        "rule_id": "INT-TEST-001",
+                        "severity": "info",
+                        "message": "Low confidence evidence needs verification.",
+                        "evidence_confidence": 0.4,
+                    }
+                ],
+                "p_submission_data": {"integration_test": True, "revision": 2},
+                "p_source_sha256": hashlib.sha256(b"revision two").hexdigest(),
+            },
+        ).execute()
+    )
+    assert second["ticket"]["id"] == first["ticket"]["id"]
+    assert second["ticket"]["status"] == "NeedsVerification"
+    assert second["ticket"]["current_round"] == 2
+    assert second["round_no"] == 2

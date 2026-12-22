@@ -69,7 +69,7 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 
 - **Desktop:** signed-in staff paste a Drive link, choose an accessible client and gate, and preview the source metadata before checking. `DriveService` fetches through that user's Google OAuth identity and the result enters the existing `TicketService`.
 - **Email:** the subject is `#<gate> client:<CODE>` and the body contains a Google Drive link. n8n validates the mail event and inserts one idempotent `intake_requests` row. A headless Python worker on the single automation PC performs file validation and the gate check. n8n sends the saved reply in the original thread.
-- Both paths use the same input safety, OCR/extraction, client service context, approved history, `#bill` rules, ticket/round persistence, verification flow, and approval matrix. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
+- Both paths are designed to use the same input safety, OCR/extraction, client service context, approved history, `#bill` rules, ticket/round persistence, verification flow, and approval matrix. The local worker currently supports XLSX through the shared `TicketService`; PDF/photo OCR and app-side field verification remain pending M13-T1. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
 
 ### 9.2 Required Authorization Checks
 
@@ -86,3 +86,4 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 - Corrected files make a new round on the same non-final ticket. Approved/released tickets reject resubmission. `NeedsVerification` opens the existing verification flow; pass does not equal approval.
 - Reply codes cover invalid link, no access, inactive/unknown staff, wrong client/folder, unsupported file, unsafe/corrupt source, needs verification, findings, and worker failure. The response contains only safe next steps and the ticket reference.
 - On user-authenticated app input, findings appear in the desktop review context. No public link is created, no source bytes are copied into email, and all reads/denials are auditable.
+- Local implementation status: migrations `0010`–`0012`, worker code, and local worker tests are present. The SQL has not been run against the owner Supabase project; live database, Google Drive, mailbox, and Windows supervision checks remain pending. Use `documents/OPERATIONS.md` for the owner test setup.

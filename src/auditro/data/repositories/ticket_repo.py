@@ -1,11 +1,19 @@
 """Supabase repository for Quality Review Gate tickets, rounds, and findings."""
+
 from __future__ import annotations
 
 from typing import Any
 
 from auditro.core.exceptions import GateError
 from auditro.data.client import SupabaseGateway
-from auditro.data.dtos import FindingDTO, RoundDTO, TicketDetailDTO, TicketSummaryDTO
+from auditro.data.dtos import (
+    CheckFileResultDTO,
+    FindingDTO,
+    IntakeTicketResultDTO,
+    RoundDTO,
+    TicketDetailDTO,
+    TicketSummaryDTO,
+)
 
 
 class TicketRepository:
@@ -116,6 +124,69 @@ class TicketRepository:
             raise GateError("Unexpected submit_check_result response.")
         return self._parse_ticket(row)
 
+    def submit_intake_check(
+        self,
+        *,
+        request_id: str,
+        claim_token: str,
+        task_date_bs: str,
+        result: CheckFileResultDTO,
+        needs_verification: bool,
+    ) -> IntakeTicketResultDTO:
+        """Persist a worker check under the actor/client bound to its intake request."""
+        try:
+            response = self.gateway.client.rpc(
+                "submit_intake_check_result",
+                {
+                    "p_request_id": request_id,
+                    "p_claim_token": claim_token,
+                    "p_date_bs": task_date_bs,
+                    "p_rule_set_version": result.rule_set_version,
+                    "p_passed": result.passed,
+                    "p_needs_verification": needs_verification,
+                    "p_blockers": result.blockers,
+                    "p_majors": result.majors,
+                    "p_minors": result.minors,
+                    "p_infos": result.infos,
+                    "p_findings": [
+                        {
+                            "rule_id": finding.rule_id,
+                            "severity": finding.severity,
+                            "message": finding.message,
+                            "fix_hint": finding.fix_hint,
+                            "location": finding.location,
+                            "wiki_ref": finding.wiki_ref,
+                            "status_vs_previous": finding.status_vs_previous,
+                            "evidence_confidence": finding.evidence_confidence,
+                            "references": finding.references,
+                        }
+                        for finding in result.findings
+                    ],
+                    "p_submission_data": result.submission_data,
+                    "p_source_sha256": result.file_sha256,
+                },
+            ).execute()
+        except Exception as exc:
+            raise GateError(
+                "Could not save the Drive gate check result.", code="INTAKE_SUBMIT_FAILED"
+            ) from exc
+
+        data: Any = getattr(response, "data", None)
+        row = data[0] if isinstance(data, list) and data else data
+        if not isinstance(row, dict):
+            raise GateError("Unexpected submit_intake_check_result response.")
+        ticket_row = row.get("ticket")
+        if not isinstance(ticket_row, dict):
+            raise GateError("Drive gate result did not include a ticket.")
+        return IntakeTicketResultDTO(
+            ticket=self._parse_ticket(ticket_row),
+            round_id=str(row.get("round_id") or ""),
+            round_no=int(row.get("round_no") or 0),
+            needs_verification=bool(row.get("needs_verification", False)),
+            reply_text=str(row.get("reply_text") or ""),
+            replayed=bool(row.get("replayed", False)),
+        )
+
     def route_unrouted(self, ticket_id: str, client_id: str, gate: str) -> TicketSummaryDTO:
         """Route an Unrouted ticket through the access-checked Supabase RPC."""
         res = self.gateway.client.rpc(
@@ -143,7 +214,9 @@ class TicketRepository:
             id=str(row["id"]),
             ticket_no=str(row["ticket_no"]),
             client_id=row.get("client_id"),
-            client_code=client_rel.get("code") if isinstance(client_rel, dict) else None,
+            client_code=(
+                client_rel.get("code") if isinstance(client_rel, dict) else row.get("client_code")
+            ),
             gate=str(row.get("gate") or "bill"),
             status=row.get("status", "Submitted"),
             current_round=int(row.get("current_round") or 1),

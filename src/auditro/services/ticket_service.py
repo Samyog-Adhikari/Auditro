@@ -1,4 +1,5 @@
 """Business orchestration for local Gate checking, O2-O6 outputs, and ticket submission."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from auditro.data.dtos import (
     ClientDTO,
     ClientServiceDTO,
     FindingDTO,
+    IntakeTicketResultDTO,
     TicketDetailDTO,
     TicketSummaryDTO,
     UserProfileDTO,
@@ -227,6 +229,37 @@ class TicketService:
                 for f in result.findings
             ],
             submission_data=result.submission_data,
+        )
+
+    def submit_intake_check(
+        self,
+        actor: UserProfileDTO,
+        *,
+        request_id: str,
+        claim_token: str,
+        result: CheckFileResultDTO,
+        needs_verification: bool,
+    ) -> IntakeTicketResultDTO:
+        """Persist a worker result through the request-bound server-only RPC."""
+        if self.repo is None:
+            raise GateError("Supabase repository is not configured.")
+        if not actor.is_active:
+            raise AccessDeniedError("Inactive users cannot submit a Drive gate result.")
+        if not request_id.strip() or not claim_token.strip():
+            raise GateError(
+                "A valid claimed intake request is required.", code="INTAKE_CLAIM_INVALID"
+            )
+        if result.gate != "bill":
+            raise GateError(
+                "Only the #bill Drive gate is enabled in this task.", code="GATE_UNSUPPORTED"
+            )
+        _today_ad, today_bs = ktm_today_ad_and_bs()
+        return self.repo.submit_intake_check(
+            request_id=request_id,
+            claim_token=claim_token,
+            task_date_bs=today_bs,
+            result=result,
+            needs_verification=needs_verification,
         )
 
     def list_tickets(
