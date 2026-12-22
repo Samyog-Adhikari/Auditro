@@ -264,3 +264,34 @@ class AdvisoryResponse(BaseModel):
 | Packaging smoke | Build `dist/Auditro/auditro.exe` & launch smoke check on clean Windows profile | PowerShell release script |
 
 Coverage gates: **≥90%** on `rules/`, `core/state_machine.py`, `core/task_state_machine.py`, `utils/`; **≥80%** overall on `core/` + `services/`.
+
+## 9. Proposed M14 Data and Runtime Contracts (Phase 1)
+
+These are planning contracts only. Final columns, policy expressions, and RPC signatures are confirmed during the approved task before a numbered migration is written.
+
+### 9.1 Drive Link Intake and Gate Worker
+
+Add a RLS-protected `intake_requests` table with: `id`, `channel` (`app`/`email`), unique `request_key`, unique email `message_id` when present, `actor_id`, verified sender email, requested gate/client code and resolved client ID, canonical Drive file ID, revision/checksum metadata, status, claim token/lease, attempts, safe error code, reply text, resulting ticket/round IDs, and timestamps. Never store raw file bytes, OAuth tokens, or unredacted email bodies in this row.
+
+Add atomic `create_intake_request` and `claim_intake_request`/completion RPCs. Claims use row locks, a lease, attempt limits, and idempotency checks. App inserts use the signed-in JWT. The automation-PC worker uses its server credential; n8n may use the same PC-only credential only to call the narrow email-intake RPC. RLS allows staff to view only their own authorized request, while server-role access is limited to those automation processes on the single PC.
+
+Add `src/auditro/worker/gate_worker.py` and `src/auditro/services/intake_service.py`. The worker downloads a Drive object only after active-profile, authenticated-company-email, client-membership, requested-code, and Drive-parent checks. It calls the same `TicketService`/pure rule engine, persists a ticket or new round, stores safe reply text, then lets n8n send the mail reply. n8n must not use Execute Command and must not decide a gate result.
+
+### 9.2 Workspace Records and RPCs
+
+| Proposed data | Purpose and constraints |
+|---|---|
+| `compliance_obligations` | Client, gate, BS period, Gregorian due date, configured schedule version, status, owner and linked task/ticket. Display due dates in BS; schedules use firm-approved values only. |
+| `client_document_requests` | Requested document kind, client/period, owner, Gregorian due date, status, safe reminder draft, received document/ticket reference and activity audit. Display due dates in BS where shown to staff. |
+| `batch_runs`, `batch_items` | Batch owner, up to 50 file records, file hash, per-file status/result and duplicate references. Do not submit duplicate items. |
+| `task_time_entries` | Daily task, user, UTC start/stop, paused state and adjustment audit; enforce one active timer per user. |
+| `task_comments` | Existing table; add repository/service/UI use with append-only comments and task RLS. |
+
+Add a row-locking bulk handover RPC that previews/validates eligible assignments, applies all selected replacements atomically, and logs a reason and each changed task. Ticket round creation must use the same ticket ID and refuse final tickets. Notifications and `Ctrl+K` search are RLS-filtered views over existing tables, not privileged bypasses.
+
+### 9.3 Desktop and Test Boundaries
+
+- Add UI-owned tray, global search, watch-folder, compliance calendar, document request, batch, task comments, timer, and handover screens/adapters under `src/auditro/ui/`. `QFileSystemWatcher` events are debounced and dispatched to `QThreadPool`; arrival never submits a ticket.
+- Add service/repository DTO contracts before widgets. No UI code queries Supabase directly. Search by PAN is permitted only through existing client RLS and query text is excluded from logs.
+- Tests must cover email and app idempotency, forged/unknown senders, inactive users, wrong client folder/code, denied Drive access, unsupported files, duplicate rounds, NeedsVerification, approval separation, batch duplicates and partial failures, handover rollback, timer concurrency, and regressions for current tasks/tickets/approvals/history.
+- Live mail authentication, Drive ACL, Supabase RLS/Realtime, and clean automation-PC operation remain unverified until owner credentials and environment are supplied.

@@ -62,3 +62,27 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 ## 8. Offline / Outage Resilience
 
 - If Google Drive is unreachable, local drag-and-drop checking inside `auditro.exe`, rule evaluation, and PDF/XLSX export continue working normally. Uploads queue or retry when the user clicks **Retry Drive Upload**.
+
+## 9. Planned M14 Drive Link Gate
+
+### 9.1 Accepted Channels
+
+- **Desktop:** signed-in staff paste a Drive link, choose an accessible client and gate, and preview the source metadata before checking. `DriveService` fetches through that user's Google OAuth identity and the result enters the existing `TicketService`.
+- **Email:** the subject is `#<gate> client:<CODE>` and the body contains a Google Drive link. n8n validates the mail event and inserts one idempotent `intake_requests` row. A headless Python worker on the single automation PC performs file validation and the gate check. n8n sends the saved reply in the original thread.
+- Both paths use the same input safety, OCR/extraction, client service context, approved history, `#bill` rules, ticket/round persistence, verification flow, and approval matrix. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
+
+### 9.2 Required Authorization Checks
+
+1. Accept only `drive.google.com` and `docs.google.com` link forms that resolve to a file ID. Reject arbitrary URL hosts, folders, public-only links, and unresolved shortcuts.
+2. For email, verify trusted company mailbox authentication results and match the normalized sender exactly to one active `profiles.email` / `profiles.google_email`. Never trust an unauthenticated `From` string by itself.
+3. Resolve `client:<CODE>` to one active `clients` record and require `client_members` access for the sender. In the app, use the signed-in profile and the same client membership check.
+4. Fetch Drive metadata and ensure the file's parent chain is inside that client's configured Shared Drive folder. Pin file ID, head revision, MD5, modified time, filename, MIME, and local SHA-256. A mismatch is a `wrong_client` failure and cannot be bypassed by editing the email subject.
+5. If extracted invoice/customer identity conflicts with the selected client, hold for deterministic rule/verification handling or return a generic wrong-client response. Do not reveal the expected client, PAN, or private folder in the email.
+6. Verify active status and authorization again before download, persistence, response, and approval. Keep service-role and Google service credentials on the automation PC only.
+
+### 9.3 Idempotency and Responses
+
+- A unique request key uses channel identity plus normalized Drive file/revision and request context. Email `message_id` is unique. A lease-based worker claim permits retry after interruption without making duplicate tickets or rounds.
+- Corrected files make a new round on the same non-final ticket. Approved/released tickets reject resubmission. `NeedsVerification` opens the existing verification flow; pass does not equal approval.
+- Reply codes cover invalid link, no access, inactive/unknown staff, wrong client/folder, unsupported file, unsafe/corrupt source, needs verification, findings, and worker failure. The response contains only safe next steps and the ticket reference.
+- On user-authenticated app input, findings appear in the desktop review context. No public link is created, no source bytes are copied into email, and all reads/denials are auditable.

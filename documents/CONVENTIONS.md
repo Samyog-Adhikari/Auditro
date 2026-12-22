@@ -18,6 +18,12 @@ Version 0.3 | Read `PRD.md`, `ARCHITECTURE.md`, `TRD.md`, `RULES.md`, and `TASK.
 12. **Never trust OCR silently.** Carry `confidence` and `source` with every extracted value; low-confidence required fields go to the PySide6 Verification screen.
 13. **Only approved work enters history**, inside the approval RPC transaction. History is immutable (`superseded_by`).
 14. **UI thread stays responsive.** Run Supabase HTTP, OCR, PDF parsing, and OpenRouter calls on `QThreadPool` workers (`ui/workers.py`), never on the Qt main thread.
+15. **Drive Link Gate has one evaluation path.** App and mail intake call the same Python `TicketService`, OCR/extraction, history, and rule engine. n8n does not decide results and must never use Execute Command.
+16. **Automation secrets stay on the automation PC.** Only the headless worker and n8n there may access service-role or Google service credentials. The staff `.exe` uses its public anon key, user JWT, and per-user Drive OAuth only.
+17. **Verify sender, client, and file together.** Email requests need a verified company-mail identity, an active exact profile match, client membership, and Drive parent-folder match. A client code in the subject alone grants no file access.
+18. **No auto-submit from batch/watch intake.** Folder batches, watched scans, and Drive events run safety checks and show progress; staff still decide whether to submit or approve.
+19. **Do not guess compliance schedules.** Store only partner/firm-approved BS deadlines and holiday rules. Mark unresolved dates `CONFIRM` and keep affected reminders disabled.
+20. **Keep history and ticket lifecycle intact.** Batch duplicates are not approved history. Corrected work adds a new round to the same non-final ticket. Pass is never approval.
 
 ## 2. Python Style
 
@@ -36,6 +42,7 @@ Version 0.3 | Read `PRD.md`, `ARCHITECTURE.md`, `TRD.md`, `RULES.md`, and `TASK.
 - Keyboard accessible (`Tab` order, `Enter` submit, `Esc` close dialog, shortcuts in Verification view).
 - Clean light theme QSS tokens in `src/auditro/ui/theme.py` (clear severity badges: Blocker red, Major orange, Minor amber, Info blue, Pass green).
 - Use the local Lucide SVG icon set for navigation and actions; never use emoji or platform-default pictograms as UI icons.
+- `Ctrl+K`, task comments, timers, notifications, document requests, calendar, batch, watch-folder, and handover controls use typed services. Search is RLS-filtered and must not log its query.
 
 ## 4. Supabase SQL & Migration Rules
 
@@ -56,7 +63,7 @@ A task is done when: code implemented in proper module boundary, tests pass (`ru
 
 ## 7. Instructions for Coding Agents
 
-1. Work task by task per [TASK.md](TASK.md), milestone by milestone (`M0` → `M10`).
+1. Work task by task per [TASK.md](TASK.md), milestone by milestone (`M0` → `M14`). The M14 document plan requires owner approval before code work begins.
 2. Never re-introduce Docker, Flask, Jinja2, HTMX, Redis, Celery, SQLite, or Ollama.
 3. Never invent tax rates, thresholds, or deadlines — mark them `CONFIRM`.
 4. Keep changes small and strictly inside the declared task scope.

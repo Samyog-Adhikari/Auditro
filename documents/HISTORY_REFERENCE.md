@@ -100,3 +100,11 @@ Indexes on `(client_id, gate, fact_type, key)` and `(client_id, period_bs)`. His
 - Synthetic history fixtures per check (clean series, gap, duplicate, drift, outlier, new party, changed PAN).
 - Property tests for robust statistics (outputs stable under shuffled input, identical under repeated runs).
 - Regression pack with a realistic year of invoices for 3 sample clients, expected finding counts recorded.
+
+## 12. Planned M14 Intake and Workspace Integration
+
+- Drive Link Gate app/email requests use the same client-scoped `HistoryContext` and deterministic history checks as Check File. A Drive folder/code mismatch is rejected or held for verification before it can create a misleading history result.
+- Batch checking may compare each bill with earlier items in that same batch for duplicate file hashes and client/invoice identity. These temporary comparisons do not become `history_facts` and do not suppress approved-history checks.
+- A corrected Drive file creates a new round on the same non-final ticket. Only the final approval RPC writes approved facts, preserving the existing immutable-history rule.
+- Compliance deadline completion, pending-document tracking, task comments, timers, and leave handover are operational data; none of them is a source of trusted accounting history.
+- Ticket, document, batch, and search results remain scoped to the authorized client. Cross-client history or batch comparison is prohibited.

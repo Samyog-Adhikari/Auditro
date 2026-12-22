@@ -93,3 +93,8 @@ WIP
 7. If unsure whether something deserves its own commit, ask: "Would a reviewer
    want to see this as a separate entry in the history?" If not, fold it into
    the surrounding change.
+## M14 Feature Work
+
+- Keep Drive Link Gate intake, worker, n8n mail path, desktop link path, and each workspace addition in the task-scoped commits named in `TASK.md`.
+- Include the feature's SQL migration and regression tests with its logical capability. Do not commit live credentials, real mail, Drive links, client data, or generated worker artifacts.
+- Report which commands were actually run and wait for the owner to run the requested end-to-end commands before claiming live Supabase, Drive, mail, or Windows behavior works.

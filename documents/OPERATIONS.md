@@ -60,3 +60,15 @@ Auditro runs as two simple parts:
 4. Rotating Google OAuth / `n8n` Service Account / Mailbox passwords.
 5. `n8n` mail or Drive workflow failing on the automation PC.
 6. Troubleshooting local Tesseract OCR (`eng` + `nep` `tessdata`).
+
+## 8. Planned M14 Drive Gate Worker and Workspace Operations
+
+- Run the headless Python Gate Worker as a separately managed process on the single always-on automation PC. Windows Task Scheduler/service supervision may restart it; n8n must not call Execute Command.
+- Store worker Supabase service-role and Google Drive service credentials in that PC's protected credential store. They must never enter the staff `.exe`, desktop `.env`, git, or exported workflow JSON.
+- The worker claims `intake_requests` using an atomic lease RPC, validates active staff/company-email and client/folder authorization, pins Drive revision metadata, and calls the same Python ticket/rules services as the app. It writes safe result/reply codes and retries idempotently.
+- n8n handles company-mail envelope validation, unique message IDs, Supabase intake insertion, and threaded response delivery. It never downloads through arbitrary URLs, runs a shell command, or decides pass/fail.
+- Monitor worker heartbeat, oldest pending age, retry count, failure codes, and stale leases. Alert Admin when the queue stalls or a retry limit is reached. Do not put PANs, amounts, client names, file text, or private links in alerts.
+- Back up new intake, compliance, document-request, batch, and time-tracking tables with Supabase and the existing encrypted `pg_dump` process. Confirm a restore preserves unique constraints, RLS, RPCs, and append-only activity triggers.
+- Calendar schedules remain disabled until the firm provides and approves authoritative VAT/TDS/payroll due dates and holiday policy. Reminder drafts are not sent automatically without a configured and approved company-mail workflow.
+
+The current `n8n/mail_intake.json`, `drive_intake.json`, and `threaded_reply.json` are templates, not a validated worker pipeline. Their credentials, sender-authentication checks, request idempotency, and thread headers must be completed and exercised in M14 before pilot use.

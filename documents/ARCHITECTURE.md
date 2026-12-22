@@ -192,11 +192,13 @@ Retains the proven deterministic states: `Submitted` → `Unrouted` / `Rejected`
 Instead of embedding mail/Drive pollers inside every laptop's `.exe`:
 - Install n8n free Community Edition natively on **one** always-on PC (`npm install -g n8n`).
 - Workflows:
-  1. **Mail Intake:** IMAP trigger (`#bill` + `client:<CODE>`) → checks sender allow-list → inserts `mail_messages` + `tickets` + `daily_tasks` (optional) into Supabase → triggers reply after check.
-  2. **Drive Intake:** Google Drive trigger watching `Inbox/<gate>/` → checks access → logs pinned file ID/revision to Supabase.
+  1. **Mail Intake:** IMAP trigger (`#<gate> client:<CODE>`) validates trusted company-mail authentication and inserts an idempotent intake request. The planned M14 Python worker checks the file and writes the ticket/round; n8n sends the saved reply in the original thread.
+  2. **Drive Intake:** Google Drive trigger watching `Inbox/<gate>/` records an intake event and pinned file metadata; the shared Python services perform file validation and gate evaluation.
   3. **Daily Task Scheduler:** Cron at `08:00 Asia/Kathmandu` calling Supabase RPC `generate_daily_tasks(today)`.
   4. **SLA & Reminders:** Checks overdue/idle `Daily Tasks` and `SeniorReview` tickets → sends email / Telegram alert.
   5. **Threaded Reply (`O1`):** Watches Supabase webhook/table for checked rounds → sends properly threaded `In-Reply-To` / `References` email replies.
+
+The checked-in mail/Drive workflow JSONs are starter templates and do not implement this complete gate path yet. M14-T1 through M14-T6 add and verify the intake table, authorization, worker, app path, and true threaded reply. n8n never downloads arbitrary URLs, invokes a shell command, or decides pass/fail.
 
 ## 10. Security & Cross-Cutting Concerns
 
@@ -226,3 +228,49 @@ Instead of embedding mail/Drive pollers inside every laptop's `.exe`:
 | 8 | Local Tesseract 5 (`eng`+`nep`) | Offline, deterministic OCR for scans/photos |
 | 9 | Pure `rules/` engine with `Decimal` & YAML | Unit-testable, explainable, auditable, usable offline in `.exe` |
 | 10 | Immutable `activity_log` for Admin visibility | Admin sees every staff action in real time without ability to tamper |
+
+## 12. Planned M14 Drive Link Gate
+
+The two entry points converge on one `intake_requests` contract and the existing Python `TicketService`; n8n only receives and replies to mail, and never runs gate rules.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as Auditro Desktop
+    participant Mail as Gate Mailbox
+    participant N8N as n8n (Automation PC)
+    participant DB as Supabase
+    participant Worker as Headless Python Gate Worker
+    participant Drive as Google Drive
+    participant Gate as TicketService + Existing Rules
+
+    App->>DB: Create idempotent app intake request with signed-in actor
+    Mail->>N8N: Subject #gate client:CODE and Drive link
+    N8N->>N8N: Validate company-mail envelope and deduplicate message ID
+    N8N->>DB: Insert idempotent email intake request
+    Worker->>DB: Claim one pending request atomically
+    Worker->>DB: Verify active profile, client membership and gate
+    Worker->>Drive: Resolve link and read file metadata under client folder
+    Drive-->>Worker: File ID, parent, revision, size and bytes
+    Worker->>Gate: Run the same safety, extraction, history and rule services
+    Gate-->>DB: Persist ticket/round, findings, pinned source and reply text
+    App->>DB: Load findings or NeedsVerification state
+    N8N->>DB: Read completed reply payload
+    N8N->>Mail: Send reply in the original thread
+```
+
+### Identity, privacy, and state rules
+
+- App requests use the current Supabase JWT and the signed-in user's Drive OAuth. Mail requests require a verified company-mail envelope, an exact active `profiles.email` / `profiles.google_email` match, and an explicit client membership.
+- Both entry points accept only canonical Google Drive and Google Docs/Sheets/Slides links. Resolve file metadata through Drive API; verify the file is inside the requested client's configured Shared Drive folder and pin file ID, parent, head revision, checksum, modified time, and local SHA-256 before evaluation.
+- The worker repeats authorization checks before downloading. `service_role` and service-account credentials remain on the one automation PC. n8n makes no shell/Execute Command call.
+- Intake request keys and worker claim tokens are unique/atomic. Worker retries resume the request and cannot create duplicate tickets. Corrected submissions create a new round on the existing non-final ticket.
+- A passing rule result remains pending senior/partner approval. Low-confidence required values enter the existing app verification flow. Unknown sender, wrong client/folder, unavailable file, unsupported type, and unsafe file return specific safe codes without disclosing another client's data.
+- Request, ticket, task, and notification events use the append-only activity log. Logs and email responses never include raw document contents, PANs, amounts, tokens, or private Drive URLs.
+
+## 13. Planned M14 Desktop Workflow Additions
+
+- Compliance deadlines and pending-document requests are Supabase records scoped by client access. BS dates are explicit, and deadline schedules remain disabled until firm-approved values are supplied.
+- Batch checking is a coordinator over the same per-file pipeline with a maximum of 50 bills, per-file outcomes, cross-batch duplicate detection, and no duplicate ticket submission.
+- `QSystemTrayIcon`, `Ctrl+K`, and `QFileSystemWatcher` are desktop adapters over existing services. They do not bypass RLS or invoke rules on the GUI thread. Watch-folder arrival prompts a check and never submits automatically.
+- Task comments use the existing `task_comments` table. Timers use audited server records. Leave handover uses one row-locking RPC and an all-or-nothing activity trail.

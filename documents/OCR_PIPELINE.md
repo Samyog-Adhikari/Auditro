@@ -214,3 +214,24 @@ If targets are not met for a capture type (for example dim phone photos), the Ga
 ## 15. Libraries
 
 `pytesseract` or direct Tesseract CLI, `ocrmypdf`, `pypdfium2` (rasterisation, permissive licence), `pdfplumber`, `opencv-python-headless`, `Pillow`, `pillow-heif`, `numpy`, `rapidfuzz`, `python-docx`, `openpyxl`, `reportlab`, `pypdf`, LibreOffice headless (optional for legacy `.doc`/`.xls`), Windows Defender CLI (`MpCmdRun.exe`). Avoid AGPL libraries in the core unless the firm accepts the licence.
+
+## 16. Planned M14 Online, Batch, and Watch-folder Intake
+
+### 16.1 Drive Link Sources
+
+The existing safety → normalize → classify → extract → confidence → rules pipeline remains canonical. A desktop-pasted link and a gate-mailbox link are only alternate ways to locate a Drive source; neither is a separate parser or rules path.
+
+1. Accept only canonical `drive.google.com` and `docs.google.com` links. Parse the file ID; reject arbitrary hosts, malformed IDs, public-only access, folders, shortcuts that cannot be resolved safely, and unsupported MIME types.
+2. Resolve metadata through the authorized Drive API. Check the file parent chain against the selected client's configured Shared Drive folder, then pin `fileId`, revision, checksum, modified time, name, MIME type, size, and local SHA-256 before reading content.
+3. Export Google Docs/Sheets/Slides to an allowed source type and route through the documented normalization path. Gate the export against size/page limits and the source hash.
+4. Apply the same active-user, client membership, client-code, file-safety, OCR confidence, and deterministic rule checks for app and email entry.
+5. Return safe intake error codes for invalid links, denied access, wrong client/folder, unsupported content, unsafe files, and worker errors. Do not include private Drive URLs or source contents in an email.
+
+The email worker stores a verification-needed state when required extracted fields fall below threshold. Corrections in the desktop verification view rerun the rules and append a new round to the same non-final ticket; approval remains a separate senior/partner action.
+
+### 16.2 Batch Checking and Watch Folders
+
+- A batch contains at most 50 files. Each item is safety-checked and processed by the normal pipeline, with independent progress, findings, and failure state. Hash and extracted client/invoice identity checks identify duplicate rows before duplicate tickets can be submitted.
+- Cross-file duplicates are displayed in the batch result and use existing duplicate rule semantics. They do not write to approved history until the underlying ticket is fully approved.
+- A watched folder detects stable files with a debounce window, then dispatches through the same asynchronous file worker. A file arrival can offer a check or add it to the current batch; it never submits or approves automatically.
+- File watcher events and Drive polling are idempotent by file hash/request key. Repeated notifications cannot create repeated checks, requests, tickets, or rounds.

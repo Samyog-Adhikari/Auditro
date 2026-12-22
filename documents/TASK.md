@@ -8,13 +8,14 @@
 
 ## 1. Execution Rules & Non-Negotiables
 
-1. **Work milestone by milestone (`M0` → `M13`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue.
+1. **Work milestone by milestone (`M0` → `M14`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue. M14 is a document-only proposal until the owner approves Phase 1.
 2. **Hard Technology Constraints (v0.3):**
    - **Windows Desktop `.exe`:** Python 3.12 (`uv`) + **PySide6 (Qt 6)** + **PyInstaller (`--onedir`)** + **Inno Setup**.
    - **No Docker, no SQLite, no Redis, no Celery, no Ollama, no Flask/Jinja2/HTMX/Next.js.**
    - **Database & Realtime:** **Supabase** (`supabase-py`, PostgreSQL + Auth + RLS + Realtime).
    - **Optional 24/7 Automation:** Free self-hosted **`n8n`** (`npm install -g n8n`) on **one** always-on PC only.
    - **Optional Free AI:** **OpenRouter `:free` models** via per-user API key in Windows Credential Manager (`keyring`), **strictly advisory-only (`Info`/drafts)** and **PII-redacted before sending**.
+   - **Drive Link Gate:** App and email intake share one Python service/rule path; n8n never runs rule logic or Execute Command.
 3. **Secret Safety in `.exe`:**
    - Staff `.exe` holds **ONLY** `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    - **Never** embed `SUPABASE_SERVICE_ROLE_KEY`, raw Postgres password, Google Service Account JSON, or mailbox passwords in code, `.spec`, or installers.
@@ -314,7 +315,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits and closes remaining documented feature scope.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6, M12-T9, and M12-T11 complete Master/Daily task workflows, ticket routing, guarded review actions, atomic check submission, and scoped Activity Monitor filters. M13-T9 completes client and service catalogue editing with audited changes. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime and reporting; M12-T10 enforces multi-step approval escalation. M13 audits the original PRD scope. M14 contains the proposed Drive Link Gate and nine workspace additions and is awaiting Phase 1 approval.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -541,3 +542,147 @@ The initial task plan marked several milestones complete before all acceptance c
   - **Details:** Let Admin manage staff roles and active state, client team membership, and deactivation handoff. Keep privileged Auth operations server-side and record safe activity events.
   - **Done When:** Admin can onboard and deactivate staff, assign roles/client access, and verify inactive users lose access through RLS.
   - **Commit:** `feat(admin): manage staff roles and client access`
+
+---
+
+## 9. Proposed Drive Link Gate and Workspace Expansion (M14)
+
+**Phase 1 status: documentation plan only. Stop here for owner review/approval. Do not implement code or migrations until approval.** Phase 2 starts with `#bill`, one task at a time, and each claimed capability must have runnable code, numbered SQL where needed, n8n JSON where needed, unit/integration/UI regressions, and user-run results before it is called working.
+
+### 9.1 Unfinished or Untested Work Affecting Drive Link Gate
+
+- `M12-T7`: Check File currently persists findings but not a reusable source-document record, extracted fields, or verified OCR corrections; Ticket Review cannot yet open a submitted source and re-evaluate edits.
+- `M12-T9`/`M13-T10`: Initial check submission creates a new ticket. New-round resubmission, finding diffs, and the rule forbidding resubmission after Approved/Released still need implementation.
+- `M13-T1`: Local Check File currently accepts `.xlsx` only. Multi-format PDF/scan/photo/DOCX processing, confidence-driven verification, source evidence, and O5 output remain unwired.
+- `M13-T3`: DriveService has per-user OAuth and a basic file-ID download, but no canonical pasted-link resolver, parent-folder/client match, revision pinning in ticket submissions, or reviewer source open flow.
+- `M13-T12`: Active staff/client-membership administration and a verified company-email mapping are not available as a complete Admin flow.
+- `M12-T10`: Full multi-step approval matrix is still open; pass must remain separate from final approval.
+- `M11-T2`: No live Supabase URL/anon key was supplied, so migrations, RLS, realtime, request leases, and authenticated client visibility are untested.
+- `M13-T7`/existing n8n assets: `mail_intake.json`, `drive_intake.json`, and `threaded_reply.json` are starter templates. They do not yet authenticate senders, parse Drive-link requests safely, perform request idempotency, call a worker, or prove true threaded replies.
+- The synchronous Supabase client in the current app does not provide Realtime `.channel`; the T8 realtime path needs an async authenticated adapter. Realtime replication has not been enabled/verified in an owner project.
+
+These dependencies are explicit in M14-T1 through M14-T6. No `service_role`, mailbox password, or Google service credential may enter the staff `.exe`.
+
+### 9.2 Drive Link Gate — `#bill` First
+
+- [ ] **M14-T1: Add Idempotent Drive Intake Requests for `#bill`**
+  - **Owner:** Core / DB + Services
+  - **Depends On:** Owner approval, `M11-T2`, `M12-T7`, `M12-T9`, `M13-T1`, `M13-T3`, `M13-T10`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/intake_service.py`, `supabase/migrations/0010_drive_gate_intake_requests.sql`
+  - **Details:** Define app/email intake identity, unique request keys, channel/message ID, actor/client/gate/link reference, pinned metadata, status, lease, attempts, safe result code, reply payload, and ticket/round references. Add atomic create/claim/complete RPCs with RLS and activity audit.
+  - **Done When:** The same request key can be retried without duplicate rows, only an authorized worker can claim a pending request, and app/email requests have typed states for processing, NeedsVerification, ready for senior review, and safe failure.
+  - **Commit:** `feat(intake): add idempotent Drive gate requests`
+
+- [ ] **M14-T2: Verify Staff, Client, and Drive File Authorization**
+  - **Owner:** Core / Services + Drive
+  - **Depends On:** `M14-T1`, `M13-T3`, `M13-T12`
+  - **Files:** `src/auditro/services/{intake_service.py,drive_service.py}`, `src/auditro/data/repositories/**`, `supabase/migrations/**`
+  - **Details:** Accept only canonical Google Drive/Docs links; require active exact company-email profile match, client membership, requested client-code match, and Drive parent-chain match under the configured Shared Drive folder. Pin file metadata and return non-disclosing errors.
+  - **Done When:** Forged/unknown/inactive senders, wrong client/folder, invalid link, denied access, unsupported MIME, unsafe file, and stale/missing revision cases are rejected or held without exposing other-client data.
+  - **Commit:** `feat(drive): validate Drive link identity and access`
+
+- [ ] **M14-T3: Process `#bill` Requests in the Headless Python Worker**
+  - **Owner:** Core / Worker + Pipeline
+  - **Depends On:** `M14-T1`, `M14-T2`, `M12-T7`, `M13-T1`, `M13-T10`
+  - **Files:** `src/auditro/worker/**`, `src/auditro/services/{intake_service.py,ticket_service.py}`, `src/auditro/data/repositories/**`
+  - **Details:** Add a headless worker supervised on the automation PC. It claims a leased request, fetches the pinned Drive source, calls the existing `TicketService` and rules, creates round 1 or appends a corrected-file round, persists findings and safe reply text, and releases/retries the lease. No n8n Execute Command and no second rule implementation.
+  - **Done When:** The worker is idempotent under retry, saves NeedsVerification rather than passing low-confidence evidence, cannot auto-approve, and returns clear structured error codes for every failed stage.
+  - **Commit:** `feat(worker): process Drive gate intake requests`
+
+- [ ] **M14-T4: Add Verified n8n Mail Intake and Threaded Reply**
+  - **Owner:** Automation + Core / DB
+  - **Depends On:** `M14-T1`, `M14-T2`, `M14-T3`, `M13-T7`
+  - **Files:** `n8n/{mail_intake.json,threaded_reply.json}`, `n8n/README.md`, `documents/{DRIVE_INTEGRATION.md,OPERATIONS.md}`
+  - **Details:** Parse `#<gate> client:<CODE>` and one Drive link, validate trusted company-mail authentication metadata and unique Message-ID, insert an intake row, and send the worker's safe response using original `In-Reply-To`/`References` headers.
+  - **Done When:** Replayed mail creates one request and one reply; malformed/unauthenticated requests receive a clear safe response; no Execute Command, client file download, or gate decision runs inside n8n.
+  - **Commit:** `feat(automation): add Drive gate mail intake and reply`
+
+- [ ] **M14-T5: Add Desktop Drive Link Check for `#bill`**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M14-T1`, `M14-T2`, `M14-T3`, `M12-T7`, `M13-T3`
+  - **Files:** `src/auditro/ui/views/{check_file_view.py,tickets_view.py,verify_view.py}`, `src/auditro/services/{intake_service.py,ticket_service.py}`
+  - **Details:** Add a paste-link input, client/gate selector, metadata/access preview, background download/check, findings, ticket/round link, and existing OCR verification handoff. Keep the interface light, keyboard accessible, and truthful about each request status.
+  - **Done When:** An authorized pasted Drive file uses the same `#bill` engine as a local file, displays the result/NeedsVerification state, and cannot bypass source, RLS, round, or approval rules.
+  - **Commit:** `feat(ui): add Drive link gate checking`
+
+- [ ] **M14-T6: Verify Drive Gate End-to-end and Preserve Existing Workflows**
+  - **Owner:** Core / QA + Automation
+  - **Depends On:** `M14-T1` through `M14-T5`, `M11-T2`
+  - **Files:** `tests/{unit,integration,ui,golden}/`, `n8n/**`, `documents/OPERATIONS.md`
+  - **Details:** Add repeat-request, sender spoof, inactive user, wrong folder/client, denied Drive, unsupported/corrupt source, OCR verification, same-ticket resubmission, approval separation, threaded reply, and worker retry coverage. Include regression coverage for task claims, atomic submission, review actions, history, activity filters, and client edits.
+  - **Done When:** Required local tests and owner-run Supabase/Drive/mail/Windows worker commands pass and are recorded. Do not mark live behavior complete before the owner returns those results.
+  - **Commit:** `test(intake): verify Drive gate and existing workflows`
+
+### 9.3 Additional M14 Workspace Features
+
+- [ ] **M14-T7: Add BS Compliance Deadline Calendar**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M11-T2`, `M13-T12`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/compliance_calendar_view.py`, `supabase/migrations/**`
+  - **Details:** Track client VAT/TDS/payroll obligations by period, BS due date, owner, status, and linked task/ticket. Use only partner-approved dates and holidays; no guessed schedules.
+  - **Done When:** Authorized staff see Done/Due Soon/Due/Overdue for each configured client obligation in BS, with an auditable completion link and no active unconfirmed deadline rule.
+  - **Commit:** `feat(calendar): add compliance deadline tracking`
+
+- [ ] **M14-T8: Add Pending Client Document Requests and Reminder Drafts**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M11-T2`, `M13-T3`, `M14-T7`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/document_requests_view.py`, `supabase/migrations/**`
+  - **Details:** Track missing document kind, client/period, due date, staff owner, Waiting/Received/Waived/Cancelled state, and safe reminder draft. Link received files to tasks/tickets where appropriate.
+  - **Done When:** Staff can maintain the request lifecycle and prepare a clear reminder; sending requires an explicit user action through configured mail, and all changes are audited.
+  - **Commit:** `feat(documents): track pending client documents`
+
+- [ ] **M14-T9: Add 50-file Batch Bill Checking and Duplicate Detection**
+  - **Owner:** Pipeline + Services + Desktop UI
+  - **Depends On:** `M13-T1`, `M14-T2`, `M14-T3`
+  - **Files:** `src/auditro/pipeline/**`, `src/auditro/services/**`, `src/auditro/ui/views/batch_check_view.py`, `supabase/migrations/**`
+  - **Details:** Run up to 50 selected bills through shared file safety, OCR, `#bill`, and history services. Display per-file progress/results and hash/invoice duplicates within the batch; submit independent non-duplicate items.
+  - **Done When:** One bad file cannot hide the rest, duplicates show both source rows and cannot create duplicate tickets, and user review/verification remains per file.
+  - **Commit:** `feat(batch): add bulk bill checking`
+
+- [ ] **M14-T10: Add Windows Tray Notifications**
+  - **Owner:** Desktop UI + Realtime
+  - **Depends On:** `M11-T2`, `M12-T8`
+  - **Files:** `src/auditro/ui/{app_window.py,workers.py}`, `src/auditro/ui/views/settings_view.py`, `src/auditro/data/**`
+  - **Details:** Add a `QSystemTrayIcon` with task assigned/reassigned and ticket returned notifications from authenticated Realtime plus refresh fallback. Support disable and click-to-open.
+  - **Done When:** Tray events open the authorized target screen, stay useful when Realtime reconnects, respect notification settings, and reveal no client PII or amounts.
+  - **Commit:** `feat(ui): add desktop task and ticket notifications`
+
+- [ ] **M14-T11: Add Daily Task Comments**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M2-T2`, `M11-T2`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/daily_tasks_view.py`
+  - **Details:** Use the existing `task_comments` table for timestamped author-attributed comments and append-only activity events.
+  - **Done When:** Authorized assignees/managers can read and add comments to a task while RLS blocks unauthorized tasks and comments cannot be edited/deleted from the client.
+  - **Commit:** `feat(tasks): add audited task comments`
+
+- [ ] **M14-T12: Add Global Search (`Ctrl+K`)**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M11-T2`, `M13-T12`
+  - **Files:** `src/auditro/services/**`, `src/auditro/data/repositories/**`, `src/auditro/ui/app_window.py`, `src/auditro/ui/views/**`
+  - **Details:** Search authorized clients, tickets, extracted invoice numbers, and PAN with a debounced keyboard-accessible command palette. Query values must never enter logs.
+  - **Done When:** `Ctrl+K` opens from every screen, results are typed, useful, navigable, RLS-scoped, and client/PAN search input is not logged.
+  - **Commit:** `feat(search): add global workspace search`
+
+- [ ] **M14-T13: Add Scanner Watch Folder**
+  - **Owner:** Desktop UI + Pipeline
+  - **Depends On:** `M13-T1`
+  - **Files:** `src/auditro/ui/views/{check_file_view.py,settings_view.py}`, `src/auditro/ui/workers.py`, `src/auditro/pipeline/**`
+  - **Details:** Watch a user-selected scan folder with `QFileSystemWatcher`, debounce partial writes, safety-check supported files, and add stable files to Check File or Batch without n8n.
+  - **Done When:** A new stable scan appears once, processing stays off the UI thread, duplicate events are ignored, and arrival never submits or approves work.
+  - **Commit:** `feat(ocr): add scanner watch folder`
+
+- [ ] **M14-T14: Add Daily Task Time Tracking**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M11-T2`, `M12-T1`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/daily_tasks_view.py`, `supabase/migrations/**`
+  - **Details:** Add atomic start/pause/resume/stop for task timers and report actual duration beside Master Task estimate. Persist UTC server time and audit authorized corrections.
+  - **Done When:** A user cannot run two active timers, ownership/role guards are enforced in RPCs, and actual vs estimate values are accurate and auditable.
+  - **Commit:** `feat(tasks): add task time tracking`
+
+- [ ] **M14-T15: Add Atomic Leave Handover for Open Tasks**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M12-T2`, `M13-T12`, `M11-T2`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/task_repo.py}`, `src/auditro/services/task_service.py`, `src/auditro/ui/views/daily_tasks_view.py`, `supabase/migrations/**`
+  - **Details:** Admin previews active assignments for one absent staff member, chooses replacement owners, and runs one all-or-nothing row-locking handover RPC with a required reason.
+  - **Done When:** Eligible non-final tasks reassign without a visible unowned/double-owned window, final tasks are untouched, failed validation changes nothing, and every reassignment is audited.
+  - **Commit:** `feat(tasks): add atomic leave handover`

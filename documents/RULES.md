@@ -412,3 +412,11 @@ CI runs each fixture, compares findings for the rule under test, and also runs a
 - [ ] Parameters used, not hard-coded numbers.
 - [ ] Pass and fail fixtures added.
 - [ ] Peer reviewed by another senior.
+
+## 15. Drive Link Gate and Batch Evaluation Contract (Planned M14)
+
+- App-link, email-link, drag/drop, watch-folder, and batch-check requests all call the same Python `TicketService`, selected gate extractor, approved YAML `RuleSet`, and client-scoped `HistoryContext`. n8n only creates/updates intake records and sends the prepared email response.
+- A Drive link is only a source locator. Before rules run, the intake service verifies the active staff identity, company email, client membership, requested client code, Drive file ID, and that the file's parent hierarchy is under that client's configured Shared Drive folder. A mismatch is an intake error or a human verification hold; it never changes rule behavior.
+- Within-batch duplicate checks compare source SHA-256 and the same client-scoped invoice identity used by `HIST-02`. Show both file rows and retain evidence. A duplicate must not become a second ticket. Existing approved history still comes only from `history_facts` after final approval.
+- `NeedsVerification` stays separate from Passed/Failed. After correction, rules rerun on the verified submission and produce a new round on the same non-final ticket. A passing result still requires the existing approval matrix.
+- Do not add an AI pass/fail, deadline, sender, Drive-ownership, or approval decision. All trust and identity decisions are deterministic checks against authenticated profile, client membership, Drive metadata, and existing rule inputs.

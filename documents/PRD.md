@@ -30,6 +30,7 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 - **G7 (Cloud-Synced, Secret-Safe):** Shared Supabase Postgres with per-user login and Row-Level Security (RLS) so **no master DB password or `service_role` key exists inside the `.exe`**.
 - **G8 (Zero-Cost Optional Automation & AI):** Optional single-PC native `n8n` for email/Drive polling and replies; optional PII-redacted OpenRouter free API for advisory notes only.
 - **G9 (Rules as Data):** YAML rules owned by seniors, versioned in git/Supabase, tested with golden fixtures.
+- **G10 (Firm Workflow Control):** Track compliance due dates, outstanding client documents, task time and leave handovers inside the same audited workspace.
 
 ## 4. Non-Goals (v0.3)
 
@@ -72,6 +73,9 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 ### 6.2 Next (`M10`)
 `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`.
 
+### 6.3 Planned M14 Workspace and Drive Link Features
+The proposed M14 scope is defined by US-12 through US-21. It adds Drive-link Gate intake, compliance deadlines, requested documents, folder batch checking, Windows notifications, Daily Task comments, global search, scanner watch folders, time tracking, and leave handover. It is Phase 1 planning only until the owner approves the plan.
+
 ## 7. User Stories & Acceptance Criteria
 
 ### US-1 Sign in securely from desktop `.exe`
@@ -98,7 +102,7 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 
 ### US-5 Local & Automated Gate Submission (`#bill`)
 - **AC1:** Staff can drag-and-drop an Excel template, PDF, scan, photo, or Word file directly into the `.exe` **Check File** screen, pick a client & gate (or auto-classify), and run rules immediately.
-- **AC2:** When single-PC `n8n` is enabled, emails (`#bill` + `client:<CODE>`) and Google Drive `Inbox/<gate>/` drops automatically create tickets in Supabase that appear inside every authorized `.exe`.
+- **AC2:** When single-PC `n8n` is enabled, Drive Inbox events and email requests enter the Supabase intake workflow. A headless Python worker applies the shared gate services and rules, then saves tickets that appear inside every authorized `.exe`; n8n does not decide gate results.
 - **AC3:** Findings are grouped by severity (`blocker`, `major`, `minor`, `info`) with rule ID, message, fix hint, location/cell/page, Wiki reference, confidence score, and round diff (`new`, `still_open`, `resolved`).
 
 ### US-6 Resubmission & Rounds
@@ -131,6 +135,64 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 - **AC1:** Staff see client attachments/Drive links only when authorized (RLS + Drive permission check).
 - **AC2:** Never create public Drive share links.
 - **AC3:** Logs contain IDs/codes/event types only — never PANs, names, amounts, or file contents.
+
+## 7.1 Planned M14 User Stories — Phase 1 Review
+
+These requirements are proposed for review before implementation. They extend the existing Windows desktop and Supabase product; they do not introduce a web app or a second rules engine.
+
+### US-12 Drive Link Gate — App and Email
+- **AC1:** In the desktop app, authenticated staff paste a Google Drive link and choose an accessible client and gate. The app resolves and validates the file, then calls the same Python `TicketService`, extractor, history context, and deterministic rule engine used by Check File.
+- **AC2:** The gate mailbox accepts `#<gate> client:<CODE>` with a Drive link in the body. n8n validates the message envelope and inserts one idempotent `intake_requests` row. It never uses Execute Command and never evaluates rules.
+- **AC3:** A headless Python worker on the single automation PC claims requests from Supabase and uses the same Python services and rules as the app. The worker saves the ticket/round and reply text; n8n sends the reply in the original mail thread.
+- **AC4:** Requests are accepted only when trusted provider authentication results for the company mailbox pass and the normalized sender exactly matches an active provisioned profile email. The actor must have client membership, and Drive metadata must place the linked file under that client's configured Shared Drive folder. The file's extracted client identity must agree with the requested client under existing deterministic checks; an unresolved or conflicting identity is held for verification or rejected with a safe reason.
+- **AC5:** Only supported Google Drive URLs and files are accepted. Bad links, inaccessible files, wrong client/folder, unsupported file types, inactive/unknown senders, and processing errors receive clear non-disclosing responses.
+- **AC6:** Request identity is unique and worker claims are atomic. Retries never create duplicate tickets or rounds. A corrected file creates a new round on the same non-final ticket; approved/released tickets cannot be resubmitted.
+- **AC7:** Low-confidence scans become `NeedsVerification` and are completed in the app. Passing a gate never approves a ticket; the existing approval matrix still applies.
+- **AC8:** No raw document text, PAN, amount, password, or access token is returned in email or recorded in operational logs.
+
+### US-13 Compliance Deadline Calendar
+- **AC1:** Authorized staff see per-client VAT, TDS, and payroll obligations with BS due date, period, owner/task, and status: Done, Due Soon, Due, or Overdue.
+- **AC2:** Deadline rules and holidays come from firm-approved configuration. No unverified tax deadline or rate is invented or silently enabled.
+- **AC3:** Completion links to an approved task/ticket or an audited manager override with a reason.
+
+### US-14 Pending Client Documents
+- **AC1:** Staff record requested document type, client, period, request date, due date, owner, and status (Waiting, Received, Waived, or Cancelled).
+- **AC2:** Staff can draft a client reminder using the request details. Sending remains an explicit action and uses the configured company mail workflow.
+- **AC3:** Receipt links the document to the appropriate task/ticket when applicable and writes an activity event.
+
+### US-15 Batch Bill Checking
+- **AC1:** Staff select a folder containing up to 50 supported bills and see progress and per-file outcome in one batch table.
+- **AC2:** Each file uses the existing safety, extraction, `#bill`, history, and output pipeline. One failed file does not hide other results.
+- **AC3:** The batch detects repeated file hashes and duplicate client/invoice identities within the batch before submission, identifies both rows, and prevents duplicate ticket creation.
+- **AC4:** Staff can open an individual failed/NeedsVerification item and submit or export its results independently.
+
+### US-16 Windows Task and Ticket Notifications
+- **AC1:** The app's `QSystemTrayIcon` reports task assignment/reassignment and ticket return events, using Realtime with a manual refresh fallback.
+- **AC2:** Notifications contain only the minimal task/ticket reference and status; confidential client data, PANs, and amounts are not shown.
+- **AC3:** Clicking a notification opens the relevant authorized screen. Notifications respect Windows availability and can be disabled in Settings.
+
+### US-17 Daily Task Comments
+- **AC1:** Staff with task access can read and add timestamped comments to a Daily Task using the existing `task_comments` table.
+- **AC2:** Comments are append-only, author-attributed, RLS-scoped, and included in task activity without exposing inaccessible client documents.
+
+### US-18 Global Search (`Ctrl+K`)
+- **AC1:** From any screen, staff can search clients, tickets, invoice numbers, and PAN values they are authorized to access.
+- **AC2:** Results are RLS-scoped and identify the item type and destination screen. Search text and PAN values are not written to logs.
+
+### US-19 Scanner Watch Folder
+- **AC1:** Staff configure a local watch folder in Settings. Newly stable supported scans appear in Check File without a manual browse action.
+- **AC2:** File-system events are debounced, safety-checked, and queued through the normal worker pipeline. Arrival never submits or approves a ticket automatically.
+- **AC3:** Duplicate events for the same file hash do not start duplicate checks.
+
+### US-20 Task Time Tracking
+- **AC1:** An assignee starts, pauses, resumes, and stops a timer on a Daily Task. Server records are UTC and scoped to the signed-in user/task.
+- **AC2:** At most one active timer per user is allowed. Actual time is compared with the Master Task estimate in manager reports.
+- **AC3:** Manual adjustments require an authorized role, reason, and activity audit.
+
+### US-21 Leave Handover
+- **AC1:** An Admin selects an absent staff member, previews their non-final assigned tasks, chooses replacement assignees, and confirms one handover.
+- **AC2:** A single atomic RPC reassigns the selected tasks, preserves task state, records the handover reason and per-task audit events, and changes nothing if validation fails.
+- **AC3:** Done and Cancelled tasks are excluded; no task becomes unassigned or double-owned during the handover.
 
 ## 8. Success Metrics (Pilot)
 

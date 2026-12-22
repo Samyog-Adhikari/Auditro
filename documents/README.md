@@ -7,6 +7,8 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 1. **Quality Review Gate** — deterministic, rule-based checking for `#bill` (and later `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`) with local Tesseract OCR, history comparison, approvals, and `O1`–`O6` outputs.
 2. **Master & Daily Task Management** — admin-managed Master Task List, Daily Task Board, admin assignment or staff self-picking with **exclusive locking & shared visibility** (once assigned or picked by one staff member, everyone sees who owns it and nobody can double-pick it).
 3. **Admin Activity Visibility** — append-only activity & audit log showing every staff action across tasks, tickets, OCR edits, waivers, and approvals in real time.
+4. **Firm Workflow Control** — BS compliance deadlines, pending client documents, batch checking, task comments, timers, leave handover, global search, and safe Windows notifications.
+5. **Drive Link Gate** — app and company-email entry points for a Drive file, processed by one shared Python gate pipeline and ruleset.
 
 ## Hard Constraints (v0.3 Architecture)
 
@@ -31,7 +33,7 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | 7 | `HISTORY_REFERENCE.md` | Deterministic history checks against approved past data |
 | 8 | `OPERATIONS.md` | Running the `.exe`, Supabase backups/monitoring, single-PC n8n, releases, auto-update, runbooks |
 | 9 | `CONVENTIONS.md` | Engineering rules for humans and coding agents |
-| 10 | `TASK.md` | Milestone-by-milestone build plan (`M0` → `M12`) with frozen Core vs UI contracts |
+| 10 | `TASK.md` | Milestone-by-milestone build plan (`M0` → `M14`) with frozen Core vs UI contracts |
 | 11 | `GITHUB.md` | Git commit message and staging rules |
 
 ## Build Order (Milestones)
@@ -45,12 +47,15 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | M4 Local Bill Checker UI & `O2`–`O6` Outputs | Drag-and-drop local check screen in `.exe`, findings table, PDF/XLSX/annotated/certificate export | Staff can drop `#bill` Excel/PDF and export reports directly from `.exe` |
 | M5 OCR Pipeline & Verification Screen | Local Tesseract 5 (`eng`+`nep`), preprocessing, extraction, confidence, PySide6 bbox overlay | Scans/photos become verified `Submission` with edit audit |
 | M6 History, Waivers & Approvals | Immutable `history_facts`, `HIST-01`..`13`, waivers, approval matrix | Approved tickets write history atomically; multi-step approvals enforced |
-| M7 n8n Automation Glue & Drive Intake | Single-PC native n8n workflows for IMAP/SMTP & Google Drive + Drive ACL checks | Email & Drive drops create Supabase tickets and send threaded replies |
+| M7 n8n Automation Glue & Drive Intake | Single-PC n8n templates, daily scheduling, Drive access and mail reply integration | Gate intake is processed by Python services; M14 completes the authenticated request/worker path |
 | M8 Optional OpenRouter AI Helper | PII-redacted advisory helper (`Info` summary, reply draft, gate suggestion) using `keyring` | Works gracefully on 429/offline; never modifies pass/fail |
 | M9 Packaging, Auto-Update & Pilot | Inno Setup installer, release checklist, backup/restore drill, pilot with staff & clients | Installer works on clean Windows laptops; pilot metrics reviewed |
 | M10 Additional Gates Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, and senior sign-off |
 | M11 Desktop UX & Release Readiness | Light desktop workspace, Supabase validation, clean install & pilot sign-off | UI polish is complete; live validation awaits owner-provided Supabase configuration |
 | M12 Online Workflow Completion | Firm-wide task catalogue, assignment, routing, guarded review actions, and atomic ticket submission | Managers maintain daily work and reviewers use role-checked actions; live RPC validation awaits Supabase configuration |
+| M14 Drive Link & Workspace Features | Shared app/email Drive Link Gate and nine firm workflow additions | Each feature has an approved task, passing regression checks, and owner-provided Supabase/Drive/mail validation where required |
+
+M14 is a proposed plan only. The full acceptance criteria and dependencies are in `PRD.md` and `TASK.md`; implementation starts after owner approval.
 
 ## Note on Previous Web Prototype
 
