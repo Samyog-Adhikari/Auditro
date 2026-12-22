@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Literal
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -18,20 +20,32 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from auditro.data.dtos import ClientDTO, TicketDetailDTO, TicketSummaryDTO, UserProfileDTO
+from auditro.core.exceptions import GateError
+from auditro.data.dtos import (
+    ClientDTO,
+    TicketDetailDTO,
+    TicketSourceContentDTO,
+    TicketSummaryDTO,
+    UserProfileDTO,
+)
 from auditro.services.ai_advisor import AdvisoryRequest, AdvisoryResponse, AIAdvisorService
 from auditro.services.approval_service import ApprovalService
 from auditro.services.client_service import ClientService
 from auditro.services.ticket_service import TicketService
+from auditro.ui.views.verify_view import VerificationItem, VerifyView
 from auditro.ui.workers import run_in_background
 
 
 class TicketsView(QWidget):
     """Displays Quality Gate ticket queue and selected round findings."""
+
+    notification_requested = Signal(str, str, str)
+    resubmit_requested = Signal(str, str, str)
 
     def __init__(
         self,
@@ -49,10 +63,14 @@ class TicketsView(QWidget):
         self.ai_advisor = ai_advisor or AIAdvisorService()
         self.actor = actor
         self._tickets: list[TicketSummaryDTO] = []
+        self._pending_ticket_id: str | None = None
         self._selected: TicketSummaryDTO | None = None
         self._selected_detail: TicketDetailDTO | None = None
         self._clients: list[ClientDTO] = []
         self._advisory_dialog: QDialog | None = None
+        self._verification_dialog: QDialog | None = None
+        self._verification_views: list[VerifyView] = []
+        self._verification_save_button: QPushButton | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -104,6 +122,10 @@ class TicketsView(QWidget):
         self.detail_header = QLabel("Select a ticket to inspect findings.")
         self.detail_header.setProperty("card", True)
         detail_lay.addWidget(self.detail_header)
+        self.approval_path_label = QLabel("Approval path: —")
+        self.approval_path_label.setObjectName("WorkspaceHint")
+        self.approval_path_label.setWordWrap(True)
+        detail_lay.addWidget(self.approval_path_label)
         self.ai_status_label = QLabel(
             "AI Advisory is optional and disabled until enabled in Settings."
         )
@@ -117,6 +139,17 @@ class TicketsView(QWidget):
         self.ai_advisory_btn.setEnabled(False)
         self.ai_advisory_btn.clicked.connect(self._request_ai_advice)
         actions.addWidget(self.ai_advisory_btn)
+
+        self.verify_fields_btn = QPushButton("Verify OCR Fields")
+        self.verify_fields_btn.setProperty("secondary", True)
+        self.verify_fields_btn.setEnabled(False)
+        self.verify_fields_btn.clicked.connect(self._open_ocr_verification)
+        actions.addWidget(self.verify_fields_btn)
+        self.resubmit_btn = QPushButton("Resubmit Corrected File")
+        self.resubmit_btn.setProperty("secondary", True)
+        self.resubmit_btn.setEnabled(False)
+        self.resubmit_btn.clicked.connect(self._request_resubmission)
+        actions.addWidget(self.resubmit_btn)
 
         is_senior = actor.role in {"senior", "manager", "partner", "admin"}
         self.approve_btn = QPushButton("Approve")
@@ -238,6 +271,18 @@ class TicketsView(QWidget):
         )
 
     def _populate_queue(self, items: list[TicketSummaryDTO]) -> None:
+        previous = {ticket.id: ticket for ticket in self._tickets}
+        for ticket in items:
+            old = previous.get(ticket.id)
+            if (
+                ticket.submitted_by == self.actor.id
+                and ticket.status in {"Returned", "ReturnedBySenior"}
+                and old is not None
+                and old.status not in {"Returned", "ReturnedBySenior"}
+            ):
+                self.notification_requested.emit(
+                    "tickets", ticket.id, f"Ticket returned: {ticket.ticket_no}"
+                )
         self._selected = None
         self.route_container.hide()
         self.approve_btn.setEnabled(False)
@@ -253,6 +298,22 @@ class TicketsView(QWidget):
             self.queue_table.setItem(row, 3, QTableWidgetItem(t.status))
             self.queue_table.setItem(row, 4, QTableWidgetItem(str(t.current_round)))
             self.queue_table.setItem(row, 5, QTableWidgetItem(t.submitted_by_name))
+        if self._pending_ticket_id:
+            target = next(
+                (row for row, ticket in enumerate(items) if ticket.id == self._pending_ticket_id),
+                None,
+            )
+            self._pending_ticket_id = None
+            if target is not None:
+                self.queue_table.selectRow(target)
+
+    def open_ticket(self, ticket_id: str) -> None:
+        """Navigate to one RLS-visible ticket returned by global search."""
+        self._pending_ticket_id = ticket_id
+        if self.status_filter.currentText() != "All":
+            self.status_filter.setCurrentText("All")
+        else:
+            self.refresh()
 
     def _on_select(self) -> None:
         rows = self.queue_table.selectionModel().selectedRows()
@@ -260,6 +321,12 @@ class TicketsView(QWidget):
             self._selected = None
             self._selected_detail = None
             self.ai_advisory_btn.setEnabled(False)
+            self.verify_fields_btn.setEnabled(False)
+            self.resubmit_btn.setEnabled(False)
+            self.approval_path_label.setText("Approval path: —")
+            self.approve_btn.setEnabled(False)
+            self.return_btn.setEnabled(False)
+            self.release_btn.setEnabled(False)
             self.route_container.hide()
             self.route_btn.setEnabled(False)
             return
@@ -270,11 +337,20 @@ class TicketsView(QWidget):
         self._selected = ticket
         self._selected_detail = None
         self.ai_advisory_btn.setEnabled(False)
+        self.verify_fields_btn.setEnabled(False)
+        self.approve_btn.setEnabled(False)
+        self.approval_path_label.setText("Approval path: Loading ticket details…")
+        may_resubmit = ticket.status not in {"Approved", "Released", "Cancelled"}
+        may_resubmit = may_resubmit and bool(ticket.client_id)
+        may_resubmit = may_resubmit and (
+            ticket.submitted_by == self.actor.id
+            or self.actor.role in {"senior", "manager", "partner", "admin"}
+        )
+        self.resubmit_btn.setEnabled(may_resubmit)
         self.ai_status_label.setText("Loading ticket details...")
         self.detail_header.setText(
             f"{ticket.ticket_no} | {ticket.client_code or '-'} | Status: {ticket.status}"
         )
-        self.approve_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.return_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.release_btn.setEnabled(ticket.status == "Approved")
         self.route_container.setVisible(ticket.status == "Unrouted")
@@ -286,6 +362,33 @@ class TicketsView(QWidget):
             if isinstance(detail, TicketDetailDTO):
                 self._selected_detail = detail
                 self.ai_advisory_btn.setEnabled(bool(detail.findings))
+                self.verify_fields_btn.setEnabled(
+                    detail.source_document is not None and bool(detail.extracted_fields)
+                )
+                if detail.approvals:
+                    self.approval_path_label.setText(
+                        "Approval path: "
+                        + " · ".join(
+                            f"{step.step_no}. {step.required_role.title()} — "
+                            f"{step.status.title()}"
+                            + (f" ({step.approved_by_name})" if step.approved_by_name else "")
+                            for step in detail.approvals
+                        )
+                    )
+                    next_step = next(
+                        (step for step in detail.approvals if step.status == "pending"), None
+                    )
+                    self.approve_btn.setEnabled(
+                        ticket.status == "ReadyForApproval"
+                        and next_step is not None
+                        and self.actor.role == next_step.required_role
+                        and ticket.submitted_by != self.actor.id
+                    )
+                else:
+                    self.approval_path_label.setText(
+                        "Approval path: No server approval plan is available for this round."
+                    )
+                    self.approve_btn.setEnabled(False)
                 self.ai_status_label.setText(
                     "AI Advisory (Info — verify manually). Rule results never change."
                     if self.ai_advisor.is_enabled()
@@ -313,6 +416,146 @@ class TicketsView(QWidget):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def _request_resubmission(self) -> None:
+        ticket = self._selected
+        if ticket is None or not ticket.client_id:
+            return
+        self.resubmit_requested.emit(ticket.id, ticket.client_id, ticket.gate)
+
+    def _open_ocr_verification(self) -> None:
+        ticket = self._selected
+        detail = self._selected_detail
+        if ticket is None or detail is None or not detail.extracted_fields:
+            return
+        self.verify_fields_btn.setDisabled(True)
+        self.ai_status_label.setText("Loading the saved source and OCR evidence...")
+
+        def _on_ok(content: object) -> None:
+            if not isinstance(content, TicketSourceContentDTO):
+                self.verify_fields_btn.setEnabled(True)
+                self.ai_status_label.setText("The saved source evidence was unavailable.")
+                return
+            self._show_ocr_verification(ticket, detail, content)
+
+        def _on_error(_code: str, message: str) -> None:
+            self.verify_fields_btn.setEnabled(True)
+            self.ai_status_label.setText(f"Could not open OCR evidence: {message}")
+
+        run_in_background(
+            lambda: self.ticket_service.get_ticket_source_content(ticket.id, ticket.current_round),
+            on_success=_on_ok,
+            on_error=_on_error,
+        )
+
+    def _show_ocr_verification(
+        self,
+        ticket: TicketSummaryDTO,
+        detail: TicketDetailDTO,
+        content: TicketSourceContentDTO,
+    ) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Verify OCR · {ticket.ticket_no}")
+        dialog.setMinimumSize(1000, 680)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel(
+            f"Source: {content.document.filename}. "
+            "Corrections are rechecked by the deterministic gate."
+        )
+        hint.setWordWrap(True)
+        hint.setProperty("card", True)
+        layout.addWidget(hint)
+
+        tabs = QTabWidget()
+        pages = {page.page_no: page for page in content.ocr_pages}
+        grouped: dict[int, list[VerificationItem]] = {}
+        for field in detail.extracted_fields:
+            grouped.setdefault(field.page_no, []).append(
+                VerificationItem(
+                    field=field.field,
+                    label=field.field.replace(".", " · "),
+                    value_ocr=field.value_ocr or field.value_final,
+                    value_final=field.value_final,
+                    page_no=field.page_no,
+                    bbox=field.bbox,
+                    confidence=field.confidence,
+                    status=field.status,
+                )
+            )
+        for page_no in sorted(grouped):
+            page = pages.get(page_no)
+            verify_view = VerifyView(dialog)
+            verify_view.submit_btn.hide()
+            verify_view.load_page(
+                grouped[page_no],
+                image_bytes=page.image_bytes if page is not None else None,
+            )
+            self._verification_views.append(verify_view)
+            tabs.addTab(verify_view, f"Page {page_no}")
+        layout.addWidget(tabs, 1)
+
+        actions = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        save_button = actions.button(QDialogButtonBox.StandardButton.Save)
+        if save_button is not None:
+            save_button.setText("Recheck and Save Round")
+        actions.accepted.connect(lambda: self._save_ocr_corrections(ticket))
+        actions.rejected.connect(dialog.reject)
+        layout.addWidget(actions)
+        self._verification_dialog = dialog
+        self._verification_save_button = save_button
+        dialog.finished.connect(self._clear_verification_dialog)
+        dialog.open()
+
+    def _save_ocr_corrections(self, ticket: TicketSummaryDTO) -> None:
+        client_service = self.client_service
+        if client_service is None or self.actor is None:
+            self.ai_status_label.setText(
+                "Client services are unavailable for rechecking this ticket."
+            )
+            return
+        corrections: dict[str, tuple[str, str]] = {}
+        for view in self._verification_views:
+            corrections.update(view.collect_corrections())
+        if not corrections:
+            self.ai_status_label.setText("No extracted fields were available for verification.")
+            return
+        if self._verification_save_button is not None:
+            self._verification_save_button.setDisabled(True)
+        actor = self.actor
+
+        def _work() -> TicketSummaryDTO:
+            clients = client_service.list_clients(q=ticket.client_code or "")
+            client = next((item for item in clients if item.id == ticket.client_id), None)
+            if client is None:
+                raise GateError("The ticket client is not available in your client scope.")
+            services = client_service.list_services(client.id)
+            return self.ticket_service.verify_ticket_fields(
+                actor,
+                ticket,
+                client=client,
+                services=services,
+                corrections=corrections,
+            )
+
+        def _on_ok(_ticket: object) -> None:
+            if self._verification_dialog is not None:
+                self._verification_dialog.accept()
+            self.ai_status_label.setText("OCR fields rechecked and saved in a new ticket round.")
+            self.refresh()
+
+        def _on_error(_code: str, message: str) -> None:
+            if self._verification_save_button is not None:
+                self._verification_save_button.setDisabled(False)
+            QMessageBox.warning(self, "OCR Verification", message)
+
+        run_in_background(_work, on_success=_on_ok, on_error=_on_error)
+
+    def _clear_verification_dialog(self, _result: int) -> None:
+        self._verification_dialog = None
+        self._verification_save_button = None
+        self._verification_views.clear()
 
     def _request_ai_advice(self) -> None:
         """Send only redacted rule identifiers and severities to the optional advisor."""

@@ -27,8 +27,19 @@ TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"  # nosec B105
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
 DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
 DRIVE_SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
+SUPPORTED_BILL_MIME_EXTENSIONS: dict[str, frozenset[str]] = {
+    XLSX_MIME: frozenset({".xlsx"}),
+    DOCX_MIME: frozenset({".docx"}),
+    "application/pdf": frozenset({".pdf"}),
+    "image/png": frozenset({".png"}),
+    "image/jpeg": frozenset({".jpg", ".jpeg"}),
+    "image/tiff": frozenset({".tif", ".tiff"}),
+    "image/bmp": frozenset({".bmp"}),
+    "image/webp": frozenset({".webp"}),
+}
 FILE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 
 
@@ -198,7 +209,7 @@ class DriveService:
         client: httpx.Client | None = None,
         max_size_bytes: int = 25 * 1024 * 1024,
     ) -> DriveFileMetadataDTO:
-        """Resolve an XLSX Drive file and prove its parent chain reaches the client folder."""
+        """Resolve a supported bill file and prove its parent chain reaches the client folder."""
         if not client_folder_id:
             raise GateError(
                 "The selected client has no configured Drive folder.",
@@ -211,13 +222,28 @@ class DriveService:
             access_token=access_token,
             client=client,
         )
+        if not self._has_client_folder_ancestor(
+            metadata,
+            client_folder_id=client_folder_id,
+            user_email=user_email,
+            access_token=access_token,
+            client=client,
+        ):
+            raise AccessDeniedError(
+                "The Drive file is outside the selected client's folder.",
+                code="DRIVE_WRONG_CLIENT",
+            )
         if metadata.mime_type in {DRIVE_FOLDER_MIME, DRIVE_SHORTCUT_MIME}:
             raise GateError(
                 "A Drive folder or shortcut cannot be checked.", code="DRIVE_UNSUPPORTED_FILE"
             )
-        if metadata.mime_type != XLSX_MIME:
+        allowed_extensions = SUPPORTED_BILL_MIME_EXTENSIONS.get(metadata.mime_type)
+        if (
+            allowed_extensions is None
+            or Path(metadata.name).suffix.casefold() not in allowed_extensions
+        ):
             raise GateError(
-                "Only XLSX bill files are supported by #bill right now.",
+                "This Drive file format is not supported by the #bill gate.",
                 code="DRIVE_UNSUPPORTED_FILE",
             )
         if not metadata.can_download:
@@ -231,16 +257,10 @@ class DriveService:
             or metadata.size_bytes > max_size_bytes
         ):
             raise GateError("The Drive file size is unsupported.", code="DRIVE_FILE_SIZE_INVALID")
-        if not self._has_client_folder_ancestor(
-            metadata,
-            client_folder_id=client_folder_id,
-            user_email=user_email,
-            access_token=access_token,
-            client=client,
-        ):
-            raise AccessDeniedError(
-                "The Drive file is outside the selected client's folder.",
-                code="DRIVE_WRONG_CLIENT",
+        if not metadata.revision_id or not metadata.md5_checksum:
+            raise GateError(
+                "Drive did not provide a pinnable revision and checksum for this file.",
+                code="DRIVE_REVISION_UNAVAILABLE",
             )
         return metadata
 
@@ -282,6 +302,46 @@ class DriveService:
         finally:
             if client is None:
                 http.close()
+
+    def download_resolved_file(
+        self,
+        metadata: DriveFileMetadataDTO,
+        *,
+        dest_path: Path,
+        user_email: str | None = None,
+        access_token: str | None = None,
+        client: httpx.Client | None = None,
+        max_size_bytes: int = 25 * 1024 * 1024,
+    ) -> Path:
+        """Download a resolved revision and verify its pinned MD5 and size."""
+        if not metadata.revision_id or not metadata.md5_checksum:
+            raise GateError(
+                "Drive file revision metadata is incomplete.", code="DRIVE_REVISION_UNAVAILABLE"
+            )
+        downloaded = self.download_file(
+            user_email=user_email,
+            access_token=access_token,
+            file_id=metadata.id,
+            dest_path=dest_path,
+            revision_id=metadata.revision_id,
+            client=client,
+        )
+        if downloaded.stat().st_size > max_size_bytes:
+            downloaded.unlink(missing_ok=True)
+            raise GateError(
+                "The downloaded Drive file is too large.", code="DRIVE_FILE_SIZE_INVALID"
+            )
+        digest = hashlib.md5(usedforsecurity=False)
+        with downloaded.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest().casefold() != metadata.md5_checksum.casefold():
+            downloaded.unlink(missing_ok=True)
+            raise GateError(
+                "The downloaded file does not match the pinned Drive revision.",
+                code="DRIVE_REVISION_MISMATCH",
+            )
+        return downloaded
 
     def upload_output(
         self,

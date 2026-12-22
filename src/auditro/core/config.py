@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     templates_dir: Path = Path("./templates_xlsx")
     assets_dir: Path = Path("./assets")
     tesseract_path: Path | None = None
+    google_oauth_client_id: str = ""
+    google_oauth_redirect_uri: str = "http://127.0.0.1:53682/callback"
 
     ocr_langs: str = "eng+nep"
     ocr_max_pages: int = Field(default=50, ge=1, le=500)

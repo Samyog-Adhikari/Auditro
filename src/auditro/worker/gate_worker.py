@@ -15,7 +15,7 @@ from supabase import Client
 from auditro.core.exceptions import GateError
 from auditro.data.dtos import ClaimedIntakeRequestDTO, DriveFileMetadataDTO
 from auditro.data.repositories.ticket_repo import TicketRepository
-from auditro.services.drive_service import DriveService
+from auditro.services.drive_service import SUPPORTED_BILL_MIME_EXTENSIONS, DriveService
 from auditro.services.ticket_service import TicketService
 from auditro.worker.config import GateWorkerSettings
 from auditro.worker.google_auth import GoogleServiceAccountTokenProvider
@@ -203,7 +203,17 @@ class GateWorker:
         if not pinned.file_revision_id:
             raise GateError("Drive revision could not be pinned.", code="DRIVE_REVISION_INVALID")
 
-        local_path = self.settings.temp_dir / f"{uuid.uuid4().hex}.xlsx"
+        suffix = Path(source_metadata.name).suffix.casefold()
+        supported_suffixes = {
+            extension
+            for extensions in SUPPORTED_BILL_MIME_EXTENSIONS.values()
+            for extension in extensions
+        }
+        if suffix not in supported_suffixes:
+            raise GateError(
+                "The Drive bill file type is not supported.", code="DRIVE_UNSUPPORTED_FILE"
+            )
+        local_path = self.settings.temp_dir / f"{uuid.uuid4().hex}{suffix}"
         self._active_temp_path = local_path
         self.drive_service.download_file(
             access_token=token,
@@ -239,6 +249,9 @@ class GateWorker:
             claim_token=request.claim_token,
             result=check_result,
             needs_verification=needs_verification,
+            source_path=local_path,
+            client_id=client.id,
+            drive_metadata=source_metadata,
         )
         logger.info(
             "Drive intake request %s saved ticket %s round %s",

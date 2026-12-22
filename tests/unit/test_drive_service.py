@@ -1,6 +1,7 @@
 """Unit tests for DriveService (PKCE, keyring, download/upload) and n8n workflow JSONs."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -226,9 +227,25 @@ def test_resolve_drive_file_rejects_wrong_client_and_unsupported_mime() -> None:
 
     unsupported = dict(wrong_client)
     unsupported["mimeType"] = "application/pdf"
-    unsupported_http = httpx.Client(
-        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=unsupported))
-    )
+    unsupported["parents"] = ["client_folder"]
+    unsupported["driveId"] = "shared_drive_1"
+
+    def _unsupported_file(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/client_folder"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "client_folder",
+                    "name": "Client",
+                    "mimeType": "application/vnd.google-apps.folder",
+                    "parents": [],
+                    "driveId": "shared_drive_1",
+                    "capabilities": {"canDownload": False},
+                },
+            )
+        return httpx.Response(200, json=unsupported)
+
+    unsupported_http = httpx.Client(transport=httpx.MockTransport(_unsupported_file))
     with pytest.raises(GateError) as unsupported_error:
         DriveService().resolve_client_file(
             drive_link="https://drive.google.com/file/d/file_123-ABC/view",
@@ -258,6 +275,90 @@ def test_download_file_uses_pinned_drive_revision(tmp_path: Path) -> None:
     assert path.read_bytes() == b"XLSX-BYTES"
     assert calls[0].url.path.endswith("/files/file_123-ABC/revisions/revision_3")
     client.close()
+
+
+def test_resolve_and_download_supported_pdf_with_pinned_checksum(tmp_path: Path) -> None:
+    payload = b"%PDF-1.7\nDrive file content"
+    checksum = hashlib.md5(payload, usedforsecurity=False).hexdigest()
+    responses = {
+        "/drive/v3/files/pdf-file": {
+            "id": "pdf-file",
+            "name": "invoice.pdf",
+            "mimeType": "application/pdf",
+            "parents": ["client-folder"],
+            "driveId": "shared-drive",
+            "headRevisionId": "revision-8",
+            "md5Checksum": checksum,
+            "size": str(len(payload)),
+            "capabilities": {"canDownload": True},
+        },
+        "/drive/v3/files/client-folder": {
+            "id": "client-folder",
+            "name": "ABC",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": [],
+            "driveId": "shared-drive",
+            "capabilities": {"canDownload": False},
+        },
+    }
+    requests: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/revisions/revision-8"):
+            return httpx.Response(200, content=payload)
+        data = responses.get(request.url.path)
+        return httpx.Response(200, json=data) if data else httpx.Response(404)
+
+    http = httpx.Client(transport=httpx.MockTransport(_handler))
+    drive = DriveService()
+    metadata = drive.resolve_client_file(
+        drive_link="https://drive.google.com/file/d/pdf-file/view",
+        client_folder_id="client-folder",
+        access_token="worker-token",
+        client=http,
+    )
+    local_path = drive.download_resolved_file(
+        metadata,
+        dest_path=tmp_path / "invoice.pdf",
+        access_token="worker-token",
+        client=http,
+    )
+
+    assert metadata.revision_id == "revision-8"
+    assert local_path.read_bytes() == payload
+    assert requests[-1].url.path.endswith("/revisions/revision-8")
+    http.close()
+
+
+def test_download_resolved_file_removes_checksum_mismatch(tmp_path: Path) -> None:
+    metadata = DriveService._parse_metadata(
+        {
+            "id": "pdf-file",
+            "name": "invoice.pdf",
+            "mimeType": "application/pdf",
+            "headRevisionId": "revision-8",
+            "md5Checksum": "0" * 32,
+            "size": "10",
+            "capabilities": {"canDownload": True},
+        }
+    )
+    http = httpx.Client(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, content=b"different"))
+    )
+    target = tmp_path / "invoice.pdf"
+
+    with pytest.raises(GateError) as error:
+        DriveService().download_resolved_file(
+            metadata,
+            dest_path=target,
+            access_token="worker-token",
+            client=http,
+        )
+
+    assert error.value.code == "DRIVE_REVISION_MISMATCH"
+    assert not target.exists()
+    http.close()
 
 
 def test_n8n_workflows_valid_json_structure() -> None:

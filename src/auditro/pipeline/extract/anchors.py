@@ -13,6 +13,7 @@ class AnchorMatch:
     value: str
     bbox: list[float] | None
     ocr_conf: float
+    page_no: int
 
 
 def _bbox_center(bbox: list[float]) -> tuple[float, float]:
@@ -55,5 +56,10 @@ def find_value_near_anchor(
                 candidates.append(cand)
         if candidates:
             best = candidates[0]
-            return AnchorMatch(value=best.text, bbox=best.bbox, ocr_conf=best.confidence)
+            return AnchorMatch(
+                value=best.text,
+                bbox=best.bbox,
+                ocr_conf=best.confidence,
+                page_no=best.page_no,
+            )
     return None

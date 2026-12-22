@@ -17,7 +17,19 @@ MAX_ZIP_ENTRIES = 5000
 MAX_IMAGE_PIXELS = 50_000_000
 
 _ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
-    {".xlsx", ".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp", ".heic", ".docx"}
+    {
+        ".xlsx",
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".tiff",
+        ".tif",
+        ".bmp",
+        ".webp",
+        ".heic",
+        ".docx",
+    }
 )
 
 
@@ -55,6 +67,16 @@ def _check_magic_bytes(path: Path, ext: str) -> None:
             )
     elif ext == ".bmp" and not head.startswith(b"BM"):
         raise GateError("File extension is .bmp but magic bytes do not match BMP.", code="SEC-002")
+    elif ext == ".webp" and not (head.startswith(b"RIFF") and head[8:12] == b"WEBP"):
+        raise GateError(
+            "File extension is .webp but magic bytes do not match WebP.", code="SEC-002"
+        )
+    elif ext == ".heic" and not (
+        head[4:8] == b"ftyp" and head[8:12] in {b"heic", b"heix", b"hevc", b"mif1"}
+    ):
+        raise GateError(
+            "File extension is .heic but magic bytes do not match HEIC.", code="SEC-002"
+        )
 
 
 def _check_ooxml_zip(path: Path) -> None:
@@ -84,6 +106,15 @@ def _check_ooxml_zip(path: Path) -> None:
 def _check_image_pixels(path: Path) -> None:
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     try:
+        if path.suffix.casefold() == ".heic":
+            try:
+                import pillow_heif  # type: ignore[import-not-found]
+            except ImportError as exc:
+                raise GateError(
+                    "HEIC decoding is not installed in this build. Save the photo as JPEG or PNG.",
+                    code="HEIC_DECODER_MISSING",
+                ) from exc
+            pillow_heif.register_heif_opener()
         with Image.open(path) as img:
             w, h = img.size
             if w * h > MAX_IMAGE_PIXELS:
@@ -146,7 +177,7 @@ def validate_file_safety(
     _check_magic_bytes(path, ext)
     if ext in {".xlsx", ".docx"}:
         _check_ooxml_zip(path)
-    elif ext in {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp"}:
+    elif ext in {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp", ".webp", ".heic"}:
         _check_image_pixels(path)
 
     if scan_defender:

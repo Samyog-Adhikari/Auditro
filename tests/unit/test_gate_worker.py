@@ -72,6 +72,22 @@ class _DriveService:
         return dest_path
 
 
+class _PdfDriveService(_DriveService):
+    def resolve_client_file(self, **_kwargs: object) -> DriveFileMetadataDTO:
+        return DriveFileMetadataDTO(
+            id="drive-file-123",
+            name="invoice.pdf",
+            mime_type="application/pdf",
+            parents=["inbox-folder"],
+            drive_id="shared-drive-123",
+            revision_id="drive-revision-1",
+            md5_checksum=self.md5,
+            modified_time=datetime(2026, 12, 22, 9, 0, tzinfo=UTC),
+            size_bytes=4,
+            can_download=True,
+        )
+
+
 class _Repository:
     def __init__(self, request: ClaimedIntakeRequestDTO, *, authorized: bool = True) -> None:
         self.request = request
@@ -193,10 +209,16 @@ class _TicketService:
         claim_token: str,
         result: CheckFileResultDTO,
         needs_verification: bool,
+        source_path: Path,
+        client_id: str,
+        drive_metadata: DriveFileMetadataDTO,
     ) -> IntakeTicketResultDTO:
         assert request_id == "00000000-0000-0000-0000-000000000003"
         assert claim_token == "00000000-0000-0000-0000-000000000004"
         assert result.gate == "bill"
+        assert source_path.is_file()
+        assert client_id == "00000000-0000-0000-0000-000000000002"
+        assert drive_metadata.id == "drive-file-123"
         self.submitted = (claim_token, needs_verification)
         ticket = TicketSummaryDTO(
             id="00000000-0000-0000-0000-000000000005",
@@ -292,6 +314,25 @@ def test_gate_worker_downloads_pinned_file_checks_and_hands_off_verification(
     assert drive.downloaded_path.is_file() is False
     assert repository.failure is None
     assert repository.retry is None
+
+
+def test_gate_worker_preserves_pdf_suffix_for_shared_ticket_service(tmp_path: Path) -> None:
+    credential_path = tmp_path / "service-account.json"
+    credential_path.write_text("{}", encoding="utf-8")
+    repository = _Repository(_request())
+    drive = _PdfDriveService(md5=hashlib.md5(b"bill", usedforsecurity=False).hexdigest())
+    ticket_service = _TicketService()
+    worker = GateWorker(
+        settings=_settings(tmp_path, credential_path),
+        repository=repository,  # type: ignore[arg-type]
+        drive_service=drive,  # type: ignore[arg-type]
+        token_provider=_TokenProvider(),  # type: ignore[arg-type]
+        ticket_service=ticket_service,  # type: ignore[arg-type]
+    )
+
+    assert worker.run_once() is True
+    assert ticket_service.checked_path is not None
+    assert ticket_service.checked_path.suffix == ".pdf"
 
 
 def test_gate_worker_rejects_unknown_sender_without_downloading(tmp_path: Path) -> None:

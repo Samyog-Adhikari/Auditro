@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import secrets
 import shutil
 from pathlib import Path
 
+from PySide6.QtCore import QSettings, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -17,16 +21,23 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from auditro import __version__
 from auditro.core.config import Settings
+from auditro.core.exceptions import GateError
 from auditro.data.dtos import UserProfileDTO
 from auditro.services.ai_advisor import FREE_MODELS, AIAdvisorService
-from auditro.services.drive_service import DriveService
+from auditro.services.drive_oauth_callback import DriveOAuthCallbackReceiver
+from auditro.services.drive_service import DriveService, generate_pkce_pair
+from auditro.ui.workers import run_in_background
 
 
 class SettingsView(QWidget):
     """Desktop application settings (Tesseract, Google Drive OAuth, OpenRouter AI)."""
+
+    scan_watch_folder_changed = Signal(str)
+    notifications_changed = Signal(bool)
 
     def __init__(
         self,
@@ -38,8 +49,12 @@ class SettingsView(QWidget):
     ) -> None:
         super().__init__(parent)
         self.settings = settings
-        self.drive_service = drive_service or DriveService()
+        self.drive_service = drive_service or DriveService(
+            client_id=settings.google_oauth_client_id,
+            redirect_uri=settings.google_oauth_redirect_uri,
+        )
         self.actor = actor
+        self._user_settings = QSettings("Auditro", "Auditro")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -65,14 +80,45 @@ class SettingsView(QWidget):
         ocr_form.addRow("Status", self.tesseract_status)
         layout.addWidget(ocr_box)
 
+        # 2. Local scanner watch folder
+        scan_box = QGroupBox("Scanner Watch Folder")
+        scan_form = QFormLayout(scan_box)
+        self.scan_watch_folder_input = QLineEdit(
+            str(self._user_settings.value("scan/watch_folder", "", type=str))
+        )
+        self.scan_watch_folder_input.setReadOnly(True)
+        scan_btns = QHBoxLayout()
+        choose_scan_btn = QPushButton("Choose Folder")
+        choose_scan_btn.setProperty("secondary", True)
+        choose_scan_btn.clicked.connect(self._choose_scan_watch_folder)
+        clear_scan_btn = QPushButton("Clear")
+        clear_scan_btn.setProperty("secondary", True)
+        clear_scan_btn.clicked.connect(lambda: self._set_scan_watch_folder(""))
+        scan_btns.addWidget(self.scan_watch_folder_input, 1)
+        scan_btns.addWidget(choose_scan_btn)
+        scan_btns.addWidget(clear_scan_btn)
+        scan_form.addRow("Watch for new scans", scan_btns)
+        scan_form.addRow(
+            "Status",
+            QLabel(
+                "Stable PDF and image files appear in Check File. "
+                "Nothing is submitted automatically."
+            ),
+        )
+        layout.addWidget(scan_box)
+
         # 2. Per-User Google Drive OAuth
         drive_box = QGroupBox("Google Drive (Per-User OAuth PKCE)")
         drive_form = QFormLayout(drive_box)
         self.drive_status = QLabel("Checking...")
+        self.link_drive_btn = QPushButton("Link Google Drive")
+        self.link_drive_btn.setProperty("secondary", True)
+        self.link_drive_btn.clicked.connect(self._link_drive)
         self.unlink_drive_btn = QPushButton("Unlink Drive")
         self.unlink_drive_btn.setProperty("secondary", True)
         self.unlink_drive_btn.clicked.connect(self._unlink_drive)
         drive_form.addRow("Account Status", self.drive_status)
+        drive_form.addRow("Google Account", self.link_drive_btn)
         drive_form.addRow("", self.unlink_drive_btn)
         layout.addWidget(drive_box)
 
@@ -127,6 +173,14 @@ class SettingsView(QWidget):
         )
         env_form.addRow("Supabase", QLabel(sb_state))
         layout.addWidget(env_box)
+
+        self.notifications_checkbox = QCheckBox("Show task and ticket notifications")
+        notifications_enabled = self._user_settings.value(
+            "notifications/enabled", True, type=bool
+        )
+        self.notifications_checkbox.setChecked(bool(notifications_enabled))
+        self.notifications_checkbox.toggled.connect(self._set_notifications_enabled)
+        layout.addWidget(self.notifications_checkbox)
         layout.addStretch(1)
 
         self.check_tesseract()
@@ -142,16 +196,96 @@ class SettingsView(QWidget):
         )
         return found
 
+    @property
+    def scan_watch_folder(self) -> str:
+        """Current per-user scanner watch folder path."""
+        return str(self.scan_watch_folder_input.text()).strip()
+
+    def _choose_scan_watch_folder(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            self, "Choose Scanner Watch Folder", self.scan_watch_folder
+        )
+        if selected:
+            self._set_scan_watch_folder(selected)
+
+    def _set_scan_watch_folder(self, folder: str) -> None:
+        """Save a user-selected folder and update the active Check File view."""
+        normalized = str(Path(folder).expanduser().resolve()) if folder else ""
+        self.scan_watch_folder_input.setText(normalized)
+        self._user_settings.setValue("scan/watch_folder", normalized)
+        self.scan_watch_folder_changed.emit(normalized)
+
+    @property
+    def notifications_enabled(self) -> bool:
+        """Return the per-user desktop notification preference."""
+        return self.notifications_checkbox.isChecked()
+
+    def _set_notifications_enabled(self, enabled: bool) -> None:
+        self._user_settings.setValue("notifications/enabled", enabled)
+        self.notifications_changed.emit(enabled)
+
     def refresh_drive_status(self) -> None:
         if not self.actor:
             self.drive_status.setText("Sign in to link Google Drive")
+            self.link_drive_btn.setEnabled(False)
             self.unlink_drive_btn.setEnabled(False)
             return
         linked = self.drive_service.is_linked(self.actor.email)
         self.drive_status.setText(
             f"Linked ({self.actor.email})" if linked else f"Not linked ({self.actor.email})"
         )
+        self.link_drive_btn.setEnabled(bool(self.drive_service.client_id))
         self.unlink_drive_btn.setEnabled(linked)
+
+    def _link_drive(self) -> None:
+        if self.actor is None:
+            self.drive_status.setText("Sign in before linking Google Drive.")
+            return
+        if not self.drive_service.client_id:
+            self.drive_status.setText(
+                "Set GOOGLE_OAUTH_CLIENT_ID before linking Google Drive."
+            )
+            return
+        state = secrets.token_urlsafe(32)
+        verifier, challenge = generate_pkce_pair()
+        try:
+            callback = DriveOAuthCallbackReceiver(self.drive_service.redirect_uri, state)
+            auth_url = self.drive_service.build_auth_url(
+                state=state, code_challenge=challenge
+            )
+        except GateError as exc:
+            self.drive_status.setText(exc.message)
+            return
+        if not QDesktopServices.openUrl(QUrl(auth_url)):
+            callback.close()
+            self.drive_status.setText("Could not open the Google sign-in page.")
+            return
+
+        actor_email = self.actor.email
+        self.link_drive_btn.setEnabled(False)
+        self.drive_status.setText("Complete Google sign-in in your browser…")
+
+        def _link_account() -> dict[str, object]:
+            code = callback.wait_for_code()
+            return self.drive_service.exchange_code(
+                user_email=actor_email,
+                code=code,
+                code_verifier=verifier,
+            )
+
+        def _on_ok(_tokens: object) -> None:
+            if not isValid(self):
+                return
+            self.refresh_drive_status()
+            self.drive_status.setText(f"Linked ({actor_email})")
+
+        def _on_error(_code: str, message: str) -> None:
+            if not isValid(self):
+                return
+            self.refresh_drive_status()
+            self.drive_status.setText(f"Google Drive link failed: {message}")
+
+        run_in_background(_link_account, on_success=_on_ok, on_error=_on_error)
 
     def _unlink_drive(self) -> None:
         if self.actor:

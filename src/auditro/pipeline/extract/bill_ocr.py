@@ -22,6 +22,7 @@ from auditro.rules.models import (
     BillLine,
     BillSubmission,
     FieldMeta,
+    FieldStatus,
     Finding,
 )
 from auditro.utils.money import quantize_money
@@ -42,8 +43,8 @@ def extract_bill_from_ocr(
     native_text: str = "",
     profile: LayoutProfile | None = None,
     default_buyer_name: str = "",
-    default_seller_pan: str = "300000001",
-    default_title: str = "Tax Invoice",
+    default_seller_pan: str = "",
+    default_title: str = "",
 ) -> BillOcrResult:
     """Extract a BillSubmission using LayoutProfile -> Anchor Proximity -> Regex + Math Retry."""
     all_words = [w for p in pages for w in p.words]
@@ -90,7 +91,7 @@ def extract_bill_from_ocr(
             )
             field_meta[field_key] = FieldMeta(
                 source="ocr_anchor",
-                page=page_no,
+                page=anchor_hit.page_no,
                 bbox=anchor_hit.bbox,
                 raw=anchor_hit.value,
                 ocr_conf=anchor_hit.ocr_conf,
@@ -106,6 +107,8 @@ def extract_bill_from_ocr(
             else None
         )
         base_conf = 0.95 if is_native_high else (pages[0].mean_confidence if pages else 0.5)
+        if fallback is not None and field_key == "header.buyer_pan":
+            base_conf = min(base_conf, 0.85)
         final_conf, status = classify_field_confidence(
             ocr_conf=base_conf,
             pattern_matched=fallback is not None,
@@ -125,7 +128,7 @@ def extract_bill_from_ocr(
     inv_no = _pick(
         "header.invoice_no",
         ("Invoice No", "Bill No", "Inv No"),
-        lambda s: extract_invoice_no(f"Invoice No: {s}") or s.strip(),
+        lambda s: extract_invoice_no(s) or s.strip(),
         is_native_high=is_native,
     ) or extract_invoice_no(full_text) or ""
     inv_date = _pick(
@@ -136,10 +139,17 @@ def extract_bill_from_ocr(
     ) or ""
     buyer_pan = _pick(
         "header.buyer_pan",
-        ("Buyer PAN", "PAN"),
+        ("Buyer PAN", "Customer PAN", "Client PAN"),
         extract_pan,
         is_native_high=is_native,
     )
+    seller_pan = _pick(
+        "header.seller_pan",
+        ("Seller PAN", "Supplier PAN", "Seller Tax ID"),
+        extract_pan,
+        is_native_high=is_native,
+        allow_fulltext_fallback=False,
+    ) or default_seller_pan
     taxable_str = _pick(
         "header.taxable_total",
         ("Taxable", "Taxable Total", "Sub Total"),
@@ -161,6 +171,48 @@ def extract_bill_from_ocr(
         is_native_high=is_native,
         allow_fulltext_fallback=False,
     )
+
+    if default_buyer_name:
+        buyer_name = default_buyer_name
+        field_meta["header.buyer_name"] = FieldMeta(
+            source="provided_client_context",
+            raw=default_buyer_name,
+            ocr_conf=1.0,
+            confidence=1.0,
+            status="accepted",
+        )
+    else:
+        buyer_name = ""
+        field_meta["header.buyer_name"] = FieldMeta(
+            source="manual_verification",
+            raw=None,
+            ocr_conf=0.0,
+            confidence=0.0,
+            status="unverified",
+        )
+
+    title = default_title
+    if not title:
+        if "tax invoice" in full_text.casefold():
+            title = "Tax Invoice"
+            title_conf = min(0.95, max((page.mean_confidence for page in pages), default=0.95))
+            title_status: FieldStatus = "accepted" if title_conf >= 0.90 else "unverified"
+            field_meta["header.title"] = FieldMeta(
+                source="native_text" if not all_words else "ocr_text",
+                page=page_no,
+                raw=title,
+                ocr_conf=title_conf,
+                confidence=title_conf,
+                status=title_status,
+            )
+        else:
+            field_meta["header.title"] = FieldMeta(
+                source="manual_verification",
+                raw=None,
+                ocr_conf=0.0,
+                confidence=0.0,
+                status="unverified",
+            )
 
     taxable = quantize_money(Decimal(taxable_str or "0.00"), 2)
     vat_amt = quantize_money(Decimal(vat_str or "0.00"), 2)
@@ -189,17 +241,17 @@ def extract_bill_from_ocr(
         header=BillHeader(
             invoice_no=inv_no,
             invoice_date_bs=inv_date,
-            seller_pan=default_seller_pan,
-            buyer_name=default_buyer_name,
+            seller_pan=seller_pan,
+            buyer_name=buyer_name,
             buyer_pan=buyer_pan,
-            title=default_title,
+            title=title,
             taxable_total=taxable,
             vat_amount=vat_amt,
             grand_total=grand,
             amount_in_words="",
         ),
         lines=lines,
-        pdf_text=native_text or None,
+        pdf_text=full_text or None,
         has_pdf_attachment=bool(native_text),
         field_meta=field_meta,
     )

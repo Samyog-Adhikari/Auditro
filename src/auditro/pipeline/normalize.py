@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -26,25 +27,44 @@ class NormalizedPage:
     sha256: str
 
 
-def normalize_document(path: Path, *, dpi: int = 250) -> list[NormalizedPage]:
+def normalize_document(
+    path: Path, *, dpi: int = 300, max_pages: int = 50
+) -> list[NormalizedPage]:
     """Convert a PDF, DOCX, or image file into a list of NormalizedPage records."""
     if not path.is_file():
         raise GateError(f"Document not found: {path}", code="FILE_NOT_FOUND")
     ext = path.suffix.casefold()
 
     if ext == ".pdf":
-        return _normalize_pdf(path, dpi=dpi)
+        return _normalize_pdf(path, dpi=dpi, max_pages=max_pages)
     if ext == ".docx":
         return _normalize_docx(path)
-    if ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
+    if ext == ".heic":
+        try:
+            pillow_heif = import_module("pillow_heif")
+        except ImportError as exc:
+            raise GateError(
+                "HEIC decoding is not installed in this build. Save the photo as JPEG or PNG.",
+                code="HEIC_DECODER_MISSING",
+            ) from exc
+        pillow_heif.register_heif_opener()
+    if ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".heic"}:
         return [_normalize_image(path)]
     raise GateError(f"Unsupported document format for normalization: {ext!r}", code="EXT-001")
 
 
-def _normalize_pdf(path: Path, *, dpi: int) -> list[NormalizedPage]:
+def _normalize_pdf(path: Path, *, dpi: int, max_pages: int) -> list[NormalizedPage]:
     pages: list[NormalizedPage] = []
-    doc: Any = pymupdf.open(str(path))  # type: ignore[no-untyped-call]
     try:
+        doc: Any = pymupdf.open(str(path))  # type: ignore[no-untyped-call]
+    except Exception as exc:
+        raise GateError("PDF is invalid or password-protected.", code="PDF_UNREADABLE") from exc
+    try:
+        if len(doc) > max_pages:
+            raise GateError(
+                f"PDF has {len(doc)} pages; the configured limit is {max_pages}.",
+                code="PAGE_LIMIT_EXCEEDED",
+            )
         zoom = dpi / 72.0
         matrix: Any = pymupdf.Matrix(zoom, zoom)  # type: ignore[no-untyped-call]
         for idx, page in enumerate(doc, start=1):
