@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from auditro.data.dtos import TicketDetailDTO, TicketSummaryDTO, UserProfileDTO
+from auditro.data.dtos import ClientDTO, TicketDetailDTO, TicketSummaryDTO, UserProfileDTO
+from auditro.services.client_service import ClientService
 from auditro.services.ticket_service import TicketService
 from auditro.ui.workers import run_in_background
 
@@ -29,13 +30,16 @@ class TicketsView(QWidget):
         self,
         ticket_service: TicketService,
         actor: UserProfileDTO,
+        client_service: ClientService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.ticket_service = ticket_service
+        self.client_service = client_service
         self.actor = actor
         self._tickets: list[TicketSummaryDTO] = []
         self._selected: TicketSummaryDTO | None = None
+        self._clients: list[ClientDTO] = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -49,7 +53,15 @@ class TicketsView(QWidget):
 
         self.status_filter = QComboBox()
         self.status_filter.addItems(
-            ["All", "ReadyForApproval", "Failed", "NeedsVerification", "Approved", "Returned"]
+            [
+                "All",
+                "Unrouted",
+                "ReadyForApproval",
+                "Failed",
+                "NeedsVerification",
+                "Approved",
+                "Returned",
+            ]
         )
         self.status_filter.currentTextChanged.connect(lambda _: self.refresh())
         top.addWidget(self.status_filter)
@@ -115,12 +127,19 @@ class TicketsView(QWidget):
 
         # Unrouted routing bar (shown when ticket.status == 'Unrouted')
         self.route_bar = QHBoxLayout()
-        self.route_label = QLabel("Unrouted Ticket — Assign Gate:")
+        self.route_label = QLabel("Route to client and gate:")
         self.route_gate_combo = QComboBox()
-        self.route_gate_combo.addItems(["bill", "vat", "tds", "ledger", "bank", "payroll", "itr"])
+        self.route_gate_combo.addItems(
+            ["bill", "vat", "tds", "ledger", "bank", "payroll", "itr", "mail"]
+        )
+        self.route_client_combo = QComboBox()
+        self.route_client_combo.setMinimumWidth(180)
+        self.route_client_combo.addItem("Choose client...", None)
         self.route_btn = QPushButton("Route Ticket")
-        self.route_btn.clicked.connect(lambda: self._transition("Parsed"))
+        self.route_btn.setEnabled(False)
+        self.route_btn.clicked.connect(self._route_selected_ticket)
         self.route_bar.addWidget(self.route_label)
+        self.route_bar.addWidget(self.route_client_combo)
         self.route_bar.addWidget(self.route_gate_combo)
         self.route_bar.addWidget(self.route_btn)
         self.route_bar.addStretch(1)
@@ -148,6 +167,39 @@ class TicketsView(QWidget):
         splitter.addWidget(detail_panel)
         splitter.setSizes([520, 480])
         layout.addWidget(splitter, 1)
+        self._load_route_clients()
+
+    def _load_route_clients(self) -> None:
+        if self.client_service is None:
+            return
+
+        def _on_ok(clients: list[ClientDTO]) -> None:
+            self._clients = clients
+            self.route_client_combo.clear()
+            self.route_client_combo.addItem("Choose client...", None)
+            for client in clients:
+                self.route_client_combo.addItem(
+                    f"{client.code} · {client.legal_name}", client.id
+                )
+            if self._selected is not None and self._selected.status == "Unrouted":
+                current = self.route_client_combo.findData(self._selected.client_id)
+                if current >= 0:
+                    self.route_client_combo.setCurrentIndex(current)
+            self.route_btn.setEnabled(
+                self._selected is not None
+                and self._selected.status == "Unrouted"
+                and bool(clients)
+            )
+
+        def _on_error(_code: str, message: str) -> None:
+            self.detail_header.setText(f"Could not load route clients: {message}")
+
+        run_in_background(
+            self.client_service.list_clients,
+            active_only=True,
+            on_success=_on_ok,
+            on_error=_on_error,
+        )
 
     def refresh(self) -> None:
         status = self.status_filter.currentText()
@@ -167,6 +219,12 @@ class TicketsView(QWidget):
         )
 
     def _populate_queue(self, items: list[TicketSummaryDTO]) -> None:
+        self._selected = None
+        self.route_container.hide()
+        self.approve_btn.setEnabled(False)
+        self.return_btn.setEnabled(False)
+        self.release_btn.setEnabled(False)
+        self.detail_header.setText("Select a ticket to inspect findings.")
         self._tickets = items
         self.queue_table.setRowCount(len(items))
         for row, t in enumerate(items):
@@ -180,6 +238,9 @@ class TicketsView(QWidget):
     def _on_select(self) -> None:
         rows = self.queue_table.selectionModel().selectedRows()
         if not rows:
+            self._selected = None
+            self.route_container.hide()
+            self.route_btn.setEnabled(False)
             return
         idx = rows[0].row()
         if not (0 <= idx < len(self._tickets)):
@@ -193,6 +254,9 @@ class TicketsView(QWidget):
         self.return_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.release_btn.setEnabled(ticket.status == "Approved")
         self.route_container.setVisible(ticket.status == "Unrouted")
+        client_index = self.route_client_combo.findData(ticket.client_id)
+        self.route_client_combo.setCurrentIndex(client_index if client_index >= 0 else 0)
+        self.route_btn.setEnabled(ticket.status == "Unrouted" and bool(self._clients))
 
         def _on_ok(detail: object) -> None:
             if isinstance(detail, TicketDetailDTO):
@@ -241,4 +305,28 @@ class TicketsView(QWidget):
             ),
             on_success=_on_ok,
             on_error=_on_err,
+        )
+
+    def _route_selected_ticket(self) -> None:
+        ticket = self._selected
+        client_id = self.route_client_combo.currentData()
+        if ticket is None or not isinstance(client_id, str):
+            QMessageBox.information(self, "Choose a client", "Select the client for this ticket.")
+            return
+
+        def _on_ok(_ticket: TicketSummaryDTO) -> None:
+            self.detail_header.setText("Ticket routed to the selected client and gate.")
+            self.refresh()
+
+        def _on_error(_code: str, message: str) -> None:
+            QMessageBox.warning(self, "Route Ticket", message)
+
+        run_in_background(
+            self.ticket_service.route_unrouted,
+            self.actor,
+            ticket,
+            client_id=client_id,
+            gate=self.route_gate_combo.currentText(),
+            on_success=_on_ok,
+            on_error=_on_error,
         )

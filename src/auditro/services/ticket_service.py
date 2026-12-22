@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from auditro.core.exceptions import GateError
+from auditro.core.exceptions import AccessDeniedError, GateError
 from auditro.core.state_machine import TicketTransitionContext, validate_ticket_transition
 from auditro.data.dtos import (
     CheckFileResultDTO,
@@ -243,6 +243,30 @@ class TicketService:
         if self.repo is None:
             raise GateError("Supabase repository is not configured.")
         return self.repo.get_ticket_detail(ticket_id, round_no=round_no)
+
+    def route_unrouted(
+        self,
+        actor: UserProfileDTO,
+        ticket: TicketSummaryDTO,
+        *,
+        client_id: str,
+        gate: str,
+    ) -> TicketSummaryDTO:
+        """Set the destination client and gate before moving an unrouted ticket to Parsed."""
+        if self.repo is None:
+            raise GateError("Supabase repository is not configured.")
+        if not actor.is_active:
+            raise AccessDeniedError("Inactive users cannot route tickets.")
+        if gate not in {"bill", "vat", "tds", "ledger", "bank", "payroll", "itr", "mail"}:
+            raise GateError(f"Unsupported ticket gate: {gate}.")
+        ctx = TicketTransitionContext(
+            actor_role=actor.role,
+            actor_id=actor.id,
+            submitter_id=ticket.submitted_by or "",
+            has_routed_gate_and_client=bool(client_id and gate),
+        )
+        validate_ticket_transition(ticket.status, "Parsed", ctx)
+        return self.repo.route_unrouted(ticket.id, client_id, gate)
 
     def transition_ticket(
         self,

@@ -144,6 +144,17 @@ TicketStatus = Literal[
     "Approved",
     "Returned",
     "Released",
+    "Rejected",
+    "Ingesting",
+    "Unreadable",
+    "Extracting",
+    "AutoChecking",
+    "GatePassed",
+    "SeniorReview",
+    "ReturnedBySenior",
+    "AwaitingFinalApproval",
+    "Cancelled",
+    "Error",
 ]
 
 
