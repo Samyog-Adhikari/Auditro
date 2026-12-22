@@ -6,7 +6,13 @@ from unittest.mock import MagicMock
 
 from pytestqt.qtbot import QtBot
 
-from auditro.data.dtos import ReportSummaryDTO, UserProfileDTO, WaiverDTO
+from auditro.data.dtos import (
+    ReportFilterOptionDTO,
+    ReportFilterOptionsDTO,
+    ReportSummaryDTO,
+    UserProfileDTO,
+    WaiverDTO,
+)
 from auditro.services.approval_service import ApprovalService
 from auditro.services.report_service import ReportService
 from auditro.ui.views.reports_view import ReportsView
@@ -42,11 +48,21 @@ def test_reports_view_renders_kpis_and_exports_csv(qtbot: QtBot, tmp_path: Path)
     svc.get_summary.return_value = ReportSummaryDTO(
         total_tasks=10,
         completed_tasks=8,
+        overdue_tasks=1,
+        idle_tasks=2,
         total_tickets=5,
         first_pass_rate=80.0,
         avg_rounds=1.2,
+        average_current_state_days=[("SeniorReview", 2.5)],
+        estimated_minutes=240,
+        logged_minutes=210.5,
+        time_variance_minutes=-29.5,
         top_failed_rules=[("BILL-005", 2)],
         staff_completion=[("Ram", 5, 6), ("Sita", 3, 4)],
+    )
+    svc.get_filter_options.return_value = ReportFilterOptionsDTO(
+        clients=[ReportFilterOptionDTO(id="c1", label="ABC · ABC Ltd")],
+        staff=[ReportFilterOptionDTO(id="u1", label="Ram · Junior")],
     )
     svc.export_csv.side_effect = ReportService.export_csv
 
@@ -57,6 +73,9 @@ def test_reports_view_renders_kpis_and_exports_csv(qtbot: QtBot, tmp_path: Path)
     qtbot.waitUntil(lambda: view.staff_table.rowCount() == 2, timeout=5000)
     assert "80.00%" in view.kpi_label.text()
     assert view.rules_table.item(0, 0).text() == "BILL-005"  # type: ignore[union-attr]
+    assert view.state_table.item(0, 0).text() == "SeniorReview"  # type: ignore[union-attr]
+    assert view.client_filter.count() == 2
+    assert view.staff_filter.count() == 2
 
     csv_out = view.export_csv_to_path(tmp_path / "report.csv")
     assert csv_out.is_file()
