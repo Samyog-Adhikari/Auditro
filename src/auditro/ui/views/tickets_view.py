@@ -1,14 +1,19 @@
 """PySide6 Gate Tickets queue and detail view."""
+
 from __future__ import annotations
+
+from typing import Literal
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QTableWidget,
@@ -18,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from auditro.data.dtos import ClientDTO, TicketDetailDTO, TicketSummaryDTO, UserProfileDTO
+from auditro.services.ai_advisor import AdvisoryRequest, AdvisoryResponse, AIAdvisorService
 from auditro.services.approval_service import ApprovalService
 from auditro.services.client_service import ClientService
 from auditro.services.ticket_service import TicketService
@@ -33,16 +39,20 @@ class TicketsView(QWidget):
         actor: UserProfileDTO,
         client_service: ClientService | None = None,
         approval_service: ApprovalService | None = None,
+        ai_advisor: AIAdvisorService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.ticket_service = ticket_service
         self.client_service = client_service
         self.approval_service = approval_service
+        self.ai_advisor = ai_advisor or AIAdvisorService()
         self.actor = actor
         self._tickets: list[TicketSummaryDTO] = []
         self._selected: TicketSummaryDTO | None = None
+        self._selected_detail: TicketDetailDTO | None = None
         self._clients: list[ClientDTO] = []
+        self._advisory_dialog: QDialog | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -94,8 +104,20 @@ class TicketsView(QWidget):
         self.detail_header = QLabel("Select a ticket to inspect findings.")
         self.detail_header.setProperty("card", True)
         detail_lay.addWidget(self.detail_header)
+        self.ai_status_label = QLabel(
+            "AI Advisory is optional and disabled until enabled in Settings."
+        )
+        self.ai_status_label.setObjectName("WorkspaceHint")
+        self.ai_status_label.setWordWrap(True)
+        detail_lay.addWidget(self.ai_status_label)
 
         actions = QHBoxLayout()
+        self.ai_advisory_btn = QPushButton("AI Advisory")
+        self.ai_advisory_btn.setProperty("secondary", True)
+        self.ai_advisory_btn.setEnabled(False)
+        self.ai_advisory_btn.clicked.connect(self._request_ai_advice)
+        actions.addWidget(self.ai_advisory_btn)
+
         is_senior = actor.role in {"senior", "manager", "partner", "admin"}
         self.approve_btn = QPushButton("Approve")
         self.approve_btn.setVisible(is_senior)
@@ -120,9 +142,7 @@ class TicketsView(QWidget):
         detail_lay.addLayout(actions)
 
         self.findings_table = QTableWidget(0, 4)
-        self.findings_table.setHorizontalHeaderLabels(
-            ["Rule ID", "Severity", "Diff", "Message"]
-        )
+        self.findings_table.setHorizontalHeaderLabels(["Rule ID", "Severity", "Diff", "Message"])
         self.findings_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.findings_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.findings_table.verticalHeader().setVisible(False)
@@ -181,17 +201,13 @@ class TicketsView(QWidget):
             self.route_client_combo.clear()
             self.route_client_combo.addItem("Choose client...", None)
             for client in clients:
-                self.route_client_combo.addItem(
-                    f"{client.code} · {client.legal_name}", client.id
-                )
+                self.route_client_combo.addItem(f"{client.code} · {client.legal_name}", client.id)
             if self._selected is not None and self._selected.status == "Unrouted":
                 current = self.route_client_combo.findData(self._selected.client_id)
                 if current >= 0:
                     self.route_client_combo.setCurrentIndex(current)
             self.route_btn.setEnabled(
-                self._selected is not None
-                and self._selected.status == "Unrouted"
-                and bool(clients)
+                self._selected is not None and self._selected.status == "Unrouted" and bool(clients)
             )
 
         def _on_error(_code: str, message: str) -> None:
@@ -242,6 +258,8 @@ class TicketsView(QWidget):
         rows = self.queue_table.selectionModel().selectedRows()
         if not rows:
             self._selected = None
+            self._selected_detail = None
+            self.ai_advisory_btn.setEnabled(False)
             self.route_container.hide()
             self.route_btn.setEnabled(False)
             return
@@ -250,6 +268,9 @@ class TicketsView(QWidget):
             return
         ticket = self._tickets[idx]
         self._selected = ticket
+        self._selected_detail = None
+        self.ai_advisory_btn.setEnabled(False)
+        self.ai_status_label.setText("Loading ticket details...")
         self.detail_header.setText(
             f"{ticket.ticket_no} | {ticket.client_code or '-'} | Status: {ticket.status}"
         )
@@ -263,6 +284,13 @@ class TicketsView(QWidget):
 
         def _on_ok(detail: object) -> None:
             if isinstance(detail, TicketDetailDTO):
+                self._selected_detail = detail
+                self.ai_advisory_btn.setEnabled(bool(detail.findings))
+                self.ai_status_label.setText(
+                    "AI Advisory (Info — verify manually). Rule results never change."
+                    if self.ai_advisor.is_enabled()
+                    else "Optional. Enable AI Advisory in Settings before sending a request."
+                )
                 self.findings_table.setRowCount(len(detail.findings))
                 for r, f in enumerate(detail.findings):
                     self.findings_table.setItem(r, 0, QTableWidgetItem(f.rule_id))
@@ -277,6 +305,7 @@ class TicketsView(QWidget):
                     self.edits_table.setItem(r, 3, QTableWidgetItem(str(ed.get("edited_by", ""))))
 
         def _on_err(_code: str, msg: str) -> None:
+            self.ai_status_label.setText("Ticket details could not be loaded.")
             self.detail_header.setText(f"Error loading detail: {msg}")
 
         run_in_background(
@@ -284,6 +313,102 @@ class TicketsView(QWidget):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def _request_ai_advice(self) -> None:
+        """Send only redacted rule identifiers and severities to the optional advisor."""
+        detail = self._selected_detail
+        if detail is None or not detail.findings:
+            return
+        if not self.ai_advisor.is_enabled():
+            self.ai_status_label.setText(
+                "AI Advisory is off. Save a personal key and opt in from Settings."
+            )
+            return
+
+        options = ["Summarize findings", "Draft a correction reply"]
+        selected, ok = QInputDialog.getItem(
+            self,
+            "AI Advisory",
+            "Choose an advisory action:",
+            options,
+            0,
+            False,
+        )
+        if not ok:
+            return
+        task: Literal["summarize_findings", "draft_reply"] = (
+            "summarize_findings" if selected == options[0] else "draft_reply"
+        )
+        rule_lines = [f"- {finding.rule_id}: {finding.severity}" for finding in detail.findings]
+        prompt = "Ticket review findings by rule ID and severity:\n" + "\n".join(rule_lines)
+        request = AdvisoryRequest(
+            task=task,
+            prompt_text=prompt,
+            redact_terms=(detail.ticket.client_code or "",),
+            model=AIAdvisorService.load_model(),
+        )
+        self.ai_advisory_btn.setDisabled(True)
+        self.ai_status_label.setText("Preparing PII-redacted advisory...")
+
+        def _on_ok(response: object) -> None:
+            self.ai_advisory_btn.setEnabled(
+                bool(self._selected_detail and self._selected_detail.findings)
+            )
+            if not isinstance(response, AdvisoryResponse) or not response.ok:
+                error = (
+                    response.error
+                    if isinstance(response, AdvisoryResponse)
+                    else "Unexpected response."
+                )
+                self.ai_status_label.setText(
+                    f"AI advisory unavailable: {error} Rule results are unchanged."
+                )
+                return
+            self.ai_status_label.setText(
+                "AI Advisory (Info — verify manually). Rule results are unchanged."
+            )
+            self._show_advisory_dialog(response.text)
+
+        def _on_error(_code: str, message: str) -> None:
+            self.ai_advisory_btn.setEnabled(
+                bool(self._selected_detail and self._selected_detail.findings)
+            )
+            self.ai_status_label.setText(
+                f"AI advisory unavailable: {message} Rule results are unchanged."
+            )
+
+        run_in_background(
+            self.ai_advisor.advise,
+            request,
+            on_success=_on_ok,
+            on_error=_on_error,
+        )
+
+    def _show_advisory_dialog(self, text: str) -> None:
+        """Show copyable plain-text advice in a non-blocking, advisory-labeled dialog."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("AI Advisory (Info — verify manually)")
+        dialog.setMinimumSize(560, 360)
+        layout = QVBoxLayout(dialog)
+        label = QLabel(
+            "AI-generated guidance. Verify it manually; it does not change the gate result."
+        )
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        output = QPlainTextEdit()
+        output.setReadOnly(True)
+        output.setPlainText(text)
+        layout.addWidget(output, 1)
+        close_btn = QPushButton("Close")
+        close_btn.setProperty("secondary", True)
+        close_btn.clicked.connect(dialog.close)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(close_btn)
+        layout.addLayout(actions)
+        self._advisory_dialog = dialog
+        dialog.finished.connect(lambda _result: setattr(self, "_advisory_dialog", None))
+        dialog.open()
 
     def _transition(self, to_status: str) -> None:
         if self._selected is None:
@@ -315,16 +440,12 @@ class TicketsView(QWidget):
         comment: str | None,
     ) -> None:
         if self.approval_service is None:
-            self.ticket_service.transition_ticket(
-                self.actor, ticket, to_status, comment=comment
-            )
+            self.ticket_service.transition_ticket(self.actor, ticket, to_status, comment=comment)
             return
         if to_status == "Approved":
             self.approval_service.approve_ticket(self.actor, ticket)
         elif to_status == "Returned":
-            self.approval_service.return_ticket(
-                self.actor, ticket, comment=comment or ""
-            )
+            self.approval_service.return_ticket(self.actor, ticket, comment=comment or "")
         elif to_status == "Released":
             self.approval_service.release_ticket(self.actor, ticket)
 

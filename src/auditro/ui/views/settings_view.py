@@ -1,10 +1,12 @@
 """PySide6 Settings view: Tesseract check, Drive OAuth, and app environment."""
+
 from __future__ import annotations
 
 import shutil
 from pathlib import Path
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -80,12 +82,22 @@ class SettingsView(QWidget):
         self.ai_key_input = QLineEdit()
         self.ai_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.ai_key_input.setPlaceholderText("sk-or-v1-... (stored in Windows Credential Manager)")
-        if AIAdvisorService.load_api_key():
+        has_ai_key = bool(AIAdvisorService.load_api_key())
+        if has_ai_key:
             self.ai_key_input.setPlaceholderText("Saved in Windows Credential Manager")
 
         self.ai_model_combo = QComboBox()
         self.ai_model_combo.addItems(list(FREE_MODELS))
-        self.ai_status = QLabel("Advisory-only; never changes deterministic rule results.")
+        saved_model = AIAdvisorService.load_model()
+        saved_index = self.ai_model_combo.findText(saved_model)
+        if saved_index >= 0:
+            self.ai_model_combo.setCurrentIndex(saved_index)
+        self.ai_opt_in_checkbox = QCheckBox("Enable AI Advisory (Info only)")
+        self.ai_opt_in_checkbox.setChecked(AIAdvisorService.is_enabled())
+        self.ai_opt_in_checkbox.setEnabled(has_ai_key)
+        self.ai_opt_in_checkbox.toggled.connect(self._set_ai_enabled)
+        self.ai_model_combo.currentTextChanged.connect(AIAdvisorService.save_model)
+        self.ai_status = QLabel()
 
         ai_btns = QHBoxLayout()
         save_ai_btn = QPushButton("Save Key")
@@ -99,6 +111,7 @@ class SettingsView(QWidget):
 
         ai_form.addRow("API Key", self.ai_key_input)
         ai_form.addRow("Free Model", self.ai_model_combo)
+        ai_form.addRow("Opt in", self.ai_opt_in_checkbox)
         ai_form.addRow("", ai_btns)
         ai_form.addRow("Policy", self.ai_status)
         layout.addWidget(ai_box)
@@ -118,6 +131,7 @@ class SettingsView(QWidget):
 
         self.check_tesseract()
         self.refresh_drive_status()
+        self._update_ai_status()
 
     def check_tesseract(self) -> bool:
         """Check whether configured or PATH tesseract.exe exists."""
@@ -150,10 +164,35 @@ class SettingsView(QWidget):
             AIAdvisorService.save_api_key(key)
             self.ai_key_input.clear()
             self.ai_key_input.setPlaceholderText("Saved in Windows Credential Manager")
-            self.ai_status.setText("OpenRouter API key saved to Credential Manager.")
+            self.ai_opt_in_checkbox.setEnabled(True)
+            self.ai_status.setText("Key saved. AI stays off until you enable the opt-in.")
 
     def _clear_ai_key(self) -> None:
         AIAdvisorService.clear_api_key()
         self.ai_key_input.clear()
         self.ai_key_input.setPlaceholderText("sk-or-v1-... (stored in Windows Credential Manager)")
-        self.ai_status.setText("OpenRouter API key removed.")
+        self.ai_opt_in_checkbox.blockSignals(True)
+        self.ai_opt_in_checkbox.setChecked(False)
+        self.ai_opt_in_checkbox.setEnabled(False)
+        self.ai_opt_in_checkbox.blockSignals(False)
+        self.ai_status.setText("OpenRouter key removed. Advisory requests are disabled.")
+
+    def _set_ai_enabled(self, enabled: bool) -> None:
+        """Persist the user's explicit opt-in state in the current OS profile."""
+        if not AIAdvisorService.set_enabled(enabled):
+            self.ai_opt_in_checkbox.blockSignals(True)
+            self.ai_opt_in_checkbox.setChecked(False)
+            self.ai_opt_in_checkbox.blockSignals(False)
+            self.ai_status.setText("Save a personal API key before enabling AI Advisory.")
+            return
+        self._update_ai_status()
+
+    def _update_ai_status(self) -> None:
+        if AIAdvisorService.is_enabled():
+            self.ai_status.setText(
+                "Enabled by you. Prompts are PII-redacted; responses are advisory only."
+            )
+        elif AIAdvisorService.load_api_key():
+            self.ai_status.setText("Key saved. AI is off until you enable the opt-in.")
+        else:
+            self.ai_status.setText("Disabled. Save your key and opt in before any request is sent.")

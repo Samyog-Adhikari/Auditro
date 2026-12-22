@@ -212,22 +212,12 @@ All timestamps `TIMESTAMPTZ` (UTC). Money `NUMERIC(18,2)`. Primary keys `UUID DE
 
 ## 5. OpenRouter Free AI Advisor Contract (`services/ai_advisor.py`)
 
-```python
-class AdvisoryRequest(BaseModel):
-    task: Literal["summarize_findings", "draft_reply", "suggest_gate"]
-    redacted_text: str        # passed through core/pii_redactor.py first
-    finding_codes: list[str]  # rule IDs + severities only
+`AdvisoryRequest` carries a task (`summarize_findings`, `draft_reply`, or `suggest_gate`), bounded prompt text, redaction terms, and an allow-listed free model. `AdvisoryResponse` always declares `advisory_only=True` and returns either text or a safe error.
 
-class AdvisoryResponse(BaseModel):
-    ok: bool
-    advisory_only: Literal[True] = True
-    text: str | None
-    model: str | None
-    error: str | None         # populated on timeout / 429 / disabled
-```
-- Uses user's own key from `keyring` (`auditro/openrouter_api_key`).
-- Short timeout (15s), no auto-retry storm on `429`, **never** blocks core workflow.
-- UI renders output inside an amber-bordered **`AI Advisory (Info — verify manually)`** panel.
+- The personal key, model choice, and explicit opt-in are stored in the current Windows profile through `keyring` (`auditro_openrouter`). A request is rejected unless both the key and opt-in are present.
+- Ticket Review sends only rule IDs and severities. The local redactor also covers PANs, bank account numbers, emails, phones, amounts, invoice IDs, and caller-supplied client names.
+- Uses a 15-second timeout and returns inline errors for `429`, timeout, and connection failures. It never blocks rule checks, ticket submission, or approval actions.
+- The UI labels output **`AI Advisory (Info — verify manually)`** and shows it as copyable plain text. Advice never changes a finding or ticket state.
 
 ## 6. PyInstaller Packaging & Inno Setup Build
 

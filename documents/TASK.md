@@ -471,12 +471,12 @@ The initial task plan marked several milestones complete before all acceptance c
   - **Done When:** Authorized reviewers can open the pinned source, the UI warns when a source revision changed, and generated outputs can be uploaded without overwriting existing Drive files.
   - **Commit:** `feat(drive): connect source documents and gate outputs`
 
-- [ ] **M13-T4: Complete Optional AI Advisory Settings and Review UI**
+- [x] **M13-T4: Complete Optional AI Advisory Settings and Review UI**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M8-T1`
-  - **Files:** `src/auditro/services/ai_advisor.py`, `src/auditro/core/pii_redactor.py`, `src/auditro/data/auth_store.py`, `src/auditro/ui/views/{settings_view.py,tickets_view.py}`
-  - **Details:** Add per-user key and opt-in controls, redacted finding summary / reply draft actions, visible advisory-only labels, and non-blocking timeout/rate-limit handling.
-  - **Done When:** AI stays disabled without explicit opt-in and a user key, and advisory responses cannot change gate verdicts or ticket state.
+  - **Files:** `src/auditro/services/ai_advisor.py`, `src/auditro/core/pii_redactor.py`, `src/auditro/ui/views/{settings_view.py,tickets_view.py}`, `tests/{unit/test_ai_advisor.py,ui/test_m13_ai_advisor.py}`
+  - **Details:** Store the user's API key, supported model choice, and explicit opt-in in the current Windows profile. Add redacted rule-summary and correction-reply actions in Ticket Review. Send only rule IDs and severities from tickets; label generated text as advisory, and show network/rate-limit failures inline without blocking core work.
+  - **Done When:** AI stays disabled without a saved user key and explicit opt-in; PAN, bank account, email, phone, amount, invoice IDs, and known client names are redacted; supported summary/reply actions are available in ticket review; advice cannot change findings or ticket state; and focused service/UI checks pass.
   - **Commit:** `feat(ai): add opt-in advisory review tools`
 
 - [ ] **M13-T5: Complete Review Reports and Remaining Activity Metrics**

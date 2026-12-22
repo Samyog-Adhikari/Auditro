@@ -46,6 +46,7 @@ Auditro runs as two simple parts:
 
 - **Never distribute secrets in `.exe`:** Verify `dist/Auditro/` contains only `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Never bundle `.env`, `service_role`, DB passwords, or SA keys.
 - **Windows Credential Manager (`keyring`):** Stores user session tokens and optional OpenRouter key per Windows user profile.
+- **OpenRouter advisory:** The user's key, selected free model, and explicit opt-in stay in that Windows profile. No advisory request is sent until a key is saved and the user enables AI Advisory in Settings. Ticket Review shares rule IDs and severities only; responses remain advisory and never alter ticket state.
 - **Offboarding a staff member:**
   1. Set `profiles.is_active = false` in Supabase (Admin screen) — RLS immediately blocks all reads/writes.
   2. Disable their Google Workspace account (removes Drive access).
