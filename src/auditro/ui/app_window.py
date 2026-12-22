@@ -440,7 +440,9 @@ class MainWindow(QMainWindow):
         self.register_view("daily_tasks", DailyTasksView(task_svc, actor))
         self.register_view("master_tasks", MasterTasksView(task_svc, actor, client_svc))
         self.register_view("activity", ActivityView(activity_svc, actor))
-        self.register_view("tickets", TicketsView(ticket_svc, actor, client_svc))
+        self.register_view(
+            "tickets", TicketsView(ticket_svc, actor, client_svc, approval_svc)
+        )
         self.register_view("verify", VerifyView())
         self.register_view("clients", ClientsView(client_svc, actor))
         self.register_view("waivers", WaiversView(approval_svc))

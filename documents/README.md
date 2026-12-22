@@ -50,7 +50,7 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | M9 Packaging, Auto-Update & Pilot | Inno Setup installer, release checklist, backup/restore drill, pilot with staff & clients | Installer works on clean Windows laptops; pilot metrics reviewed |
 | M10 Additional Gates Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, and senior sign-off |
 | M11 Desktop UX & Release Readiness | Light desktop workspace, Supabase validation, clean install & pilot sign-off | UI polish is complete; live validation awaits owner-provided Supabase configuration |
-| M12 Online Task Workflow Completion | Firm-wide task catalogue, dated assignment, and Unrouted ticket routing | Managers maintain daily work and staff can route tickets by accessible client; live RPC validation awaits Supabase configuration |
+| M12 Online Workflow Completion | Firm-wide task catalogue, assignment, ticket routing, and guarded review actions | Managers maintain daily work and reviewers use role-checked actions; live RPC validation awaits Supabase configuration |
 
 ## Note on Previous Web Prototype
 

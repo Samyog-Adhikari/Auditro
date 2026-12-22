@@ -114,8 +114,8 @@ class ApprovalService:
         if self.gateway is None:
             raise GateError("Supabase gateway is not configured.")
         self.gateway.client.rpc(
-            "transition_ticket",
-            {"p_ticket_id": ticket.id, "p_to_status": "Returned", "p_comment": comment},
+            "return_ticket",
+            {"p_ticket_id": ticket.id, "p_reason": comment.strip()},
         ).execute()
 
     def release_ticket(self, actor: UserProfileDTO, ticket: TicketSummaryDTO) -> None:
@@ -125,8 +125,8 @@ class ApprovalService:
         if self.gateway is None:
             raise GateError("Supabase gateway is not configured.")
         self.gateway.client.rpc(
-            "transition_ticket",
-            {"p_ticket_id": ticket.id, "p_to_status": "Released", "p_comment": None},
+            "release_ticket",
+            {"p_ticket_id": ticket.id},
         ).execute()
 
     def waive_finding(

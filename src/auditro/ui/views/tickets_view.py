@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from auditro.data.dtos import ClientDTO, TicketDetailDTO, TicketSummaryDTO, UserProfileDTO
+from auditro.services.approval_service import ApprovalService
 from auditro.services.client_service import ClientService
 from auditro.services.ticket_service import TicketService
 from auditro.ui.workers import run_in_background
@@ -31,11 +32,13 @@ class TicketsView(QWidget):
         ticket_service: TicketService,
         actor: UserProfileDTO,
         client_service: ClientService | None = None,
+        approval_service: ApprovalService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.ticket_service = ticket_service
         self.client_service = client_service
+        self.approval_service = approval_service
         self.actor = actor
         self._tickets: list[TicketSummaryDTO] = []
         self._selected: TicketSummaryDTO | None = None
@@ -300,12 +303,30 @@ class TicketsView(QWidget):
             QMessageBox.warning(self, "Transition Blocked", msg)
 
         run_in_background(
-            lambda: self.ticket_service.transition_ticket(
-                self.actor, ticket, to_status, comment=comment
-            ),
+            lambda: self._run_ticket_action(ticket, to_status, comment),
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def _run_ticket_action(
+        self,
+        ticket: TicketSummaryDTO,
+        to_status: str,
+        comment: str | None,
+    ) -> None:
+        if self.approval_service is None:
+            self.ticket_service.transition_ticket(
+                self.actor, ticket, to_status, comment=comment
+            )
+            return
+        if to_status == "Approved":
+            self.approval_service.approve_ticket(self.actor, ticket)
+        elif to_status == "Returned":
+            self.approval_service.return_ticket(
+                self.actor, ticket, comment=comment or ""
+            )
+        elif to_status == "Released":
+            self.approval_service.release_ticket(self.actor, ticket)
 
     def _route_selected_ticket(self) -> None:
         ticket = self._selected

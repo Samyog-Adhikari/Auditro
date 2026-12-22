@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T5 complete Master Task management, recurrence, one-off scheduling, assignment, and Unrouted ticket routing. M12-T6 must connect OCR intake data to ticket review before the verification screen can be completed.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6 complete task management, Unrouted routing, and guarded ticket review actions. M12-T7 must connect OCR intake data to ticket review before the verification screen can be completed; M12-T9 will enforce multi-step approval escalation.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -392,7 +392,15 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** An active staff member can route an Unrouted ticket to an accessible client and gate; the app enters `Parsed`, records the activity, and displays the routed ticket. Live RPC validation remains under `M11-T2`.
   - **Commit:** `feat(tickets): route unrouted tickets by client and gate`
 
-- [ ] **M12-T6: Connect Ticket Review to OCR Verification**
+- [x] **M12-T6: Wire Ticket Approval, Return, and Release Actions**
+  - **Owner:** Core / Services + Desktop UI + Core / DB
+  - **Depends On:** `M4-T1`, `M6-T1`, `M6-T2`, `M12-T5`
+  - **Files:** `src/auditro/services/approval_service.py`, `src/auditro/ui/views/tickets_view.py`, `src/auditro/ui/app_window.py`, `supabase/migrations/0007_ticket_review_actions.sql`
+  - **Details:** Route the queue controls through `ApprovalService`. Use dedicated Supabase RPCs that enforce eligible starting states and roles, require a return reason, record the approval row, and write append-only activity.
+  - **Done When:** Approve records an approval, Return requires a reason, and Release only works after approval. Live RPC behavior remains under `M11-T2`.
+  - **Commit:** `feat(tickets): wire approval review actions`
+
+- [ ] **M12-T7: Connect Ticket Review to OCR Verification**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M4-T1`, `M5-T1`, `M5-T2`, `M11-T2`
   - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/{check_file_view.py,tickets_view.py,verify_view.py}`, `supabase/migrations/**`
@@ -400,10 +408,18 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** A real submitted document can be opened, verified, re-evaluated, and reviewed without placeholder data.
   - **Commit:** `feat(ocr): connect ticket review and field verification`
 
-- [ ] **M12-T7: Finish Realtime Refresh and Review Reporting**
+- [ ] **M12-T8: Finish Realtime Refresh and Review Reporting**
   - **Owner:** Core / Services + Desktop UI
   - **Depends On:** `M1-T2`, `M2-T1`, `M6-T1`, `M11-T2`
   - **Files:** `src/auditro/data/**`, `src/auditro/services/{activity_service.py,task_service.py,report_service.py}`, `src/auditro/ui/views/{activity_view.py,daily_tasks_view.py,reports_view.py}`
   - **Details:** Subscribe Daily Tasks and Activity Monitor to Supabase Realtime, make date and role filters explicit, and ensure report CSV exports reflect the current filters and loaded data.
   - **Done When:** Task ownership and staff activity update across clients without manual refresh, and exported reports match their on-screen scope.
   - **Commit:** `feat(workspace): finish realtime task and activity updates`
+
+- [ ] **M12-T9: Enforce Multi-step Approval Matrix and Escalation**
+  - **Owner:** Core / Services + Core / DB + Desktop UI
+  - **Depends On:** `M6-T1`, `M12-T6`, `M12-T7`
+  - **Files:** `rules/approval_matrix.yaml`, `src/auditro/services/approval_service.py`, `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/ui/views/tickets_view.py`, `supabase/migrations/**`
+  - **Details:** Persist an approval plan for each ticket round using gate, amount, and client risk. Enforce the next required role, disallow repeated approvers, and keep a ticket pending until every required step is recorded.
+  - **Done When:** Base and escalation paths in `approval_matrix.yaml` are enforced by Supabase and visible in Ticket Detail.
+  - **Commit:** `feat(tickets): enforce multi-step approval matrix`
