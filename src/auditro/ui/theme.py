@@ -38,6 +38,10 @@ def build_stylesheet() -> str:
         font-family: "Segoe UI", "Inter", Arial, sans-serif;
         font-size: 13px;
     }}
+    QDialog {{
+        background-color: {c["surface"]};
+        color: {c["text"]};
+    }}
     QLabel {{
         color: {c["text"]};
     }}

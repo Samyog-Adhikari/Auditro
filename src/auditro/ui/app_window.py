@@ -348,6 +348,10 @@ class MainWindow(QMainWindow):
             self._stack_fade.setStartValue(0.72)
             self._stack_fade.setEndValue(1.0)
             self._stack_fade.start()
+        current_view = self.stack.widget(next_index)
+        refresh = getattr(current_view, "refresh", None)
+        if callable(refresh):
+            refresh()
 
     def apply_role_visibility(self, role: str, *, full_name: str = "") -> None:
         """Show/hide navigation tabs based on authenticated user role."""
@@ -434,7 +438,7 @@ class MainWindow(QMainWindow):
         activity_svc = ActivityService(ActivityRepository(gateway))
         client_svc = ClientService(ClientRepository(gateway))
         self.register_view("daily_tasks", DailyTasksView(task_svc, actor))
-        self.register_view("master_tasks", MasterTasksView(task_svc, actor))
+        self.register_view("master_tasks", MasterTasksView(task_svc, actor, client_svc))
         self.register_view("activity", ActivityView(activity_svc, actor))
         self.register_view("tickets", TicketsView(ticket_svc, actor))
         self.register_view("verify", VerifyView())

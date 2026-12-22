@@ -8,7 +8,7 @@
 
 ## 1. Execution Rules & Non-Negotiables
 
-1. **Work milestone by milestone (`M0` → `M11`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)).
+1. **Work milestone by milestone (`M0` → `M12`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)). M11 live Supabase checks wait for the owner-provided project configuration; source work that does not need that access may continue.
 2. **Hard Technology Constraints (v0.3):**
    - **Windows Desktop `.exe`:** Python 3.12 (`uv`) + **PySide6 (Qt 6)** + **PyInstaller (`--onedir`)** + **Inno Setup**.
    - **No Docker, no SQLite, no Redis, no Celery, no Ollama, no Flask/Jinja2/HTMX/Next.js.**
@@ -70,8 +70,8 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 | # | Screen | Allowed Roles | Key UI Responsibilities |
 |---|---|---|---|
 | 1 | `LoginView` | Public | Supabase Auth email/password + Google OAuth button; restores session from `keyring`; shows connection status. |
-| 2 | `DailyTasksView` | All active | **Primary home screen:** Date picker (AD + BS), tabs (`All Today`, `Open Pool`, `My Tasks`, `Picked/Assigned`, `Done`), live Realtime updates, **Pick Task** button on Open rows, **owner badge (`Picked by: <Name>` / `Assigned to: <Name>`) visible to everyone**, Admin **Assign / Reassign / Release** + **Generate Today's Tasks** button, **Open in Gate Checker** link. |
-| 3 | `MasterTasksView` | `admin`, `manager`, `senior` (view) | Master Task CRUD table (`MT-XXXX`), recurrence, priority, default assignee, active/paused toggle. |
+| 2 | `DailyTasksView` | All active | **Today’s dated work:** Date picker (AD + BS), tabs (`All Today`, `Open Pool`, `My Tasks`, `Picked/Assigned`, `Done`), live Realtime updates, **Pick Task** button on Open rows, **owner badge (`Picked by: <Name>` / `Assigned to: <Name>`) visible to everyone**, Admin **Assign / Reassign / Release** + **Generate Today's Tasks** button, **Open in Gate Checker** link. |
+| 3 | `MasterTasksView` | `admin`, `manager`, `senior` (view) | Firm-wide catalogue of all task templates (`MT-XXXX`), with client, gate, recurrence, priority, default assignee, and active/paused state. |
 | 4 | `ActivityView` | `admin` (`manager` read) | **Admin Activity Monitor:** Live chronological feed of all staff actions (tasks, tickets, OCR edits, waivers, approvals), filters (staff, action, date), CSV export. |
 | 5 | `CheckFileView` | All active | Drag-and-drop Excel/PDF/image/Word file, select Client + Gate (or Auto-classify), run local `#bill` rules instantly, view severity-ranked findings, export `O2`–`O6` PDF/XLSX, optional **AI Advisory** drawer (`Info` only). |
 | 6 | `TicketsView` | All (role/ACL scoped) | Ticket queue + Ticket Detail (round tabs, round diff `new`/`still_open`/`resolved`, findings, Senior "Edits since OCR", Approve/Return/Waive/Release controls, `O2`–`O6` export & Drive links). |
@@ -314,8 +314,8 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience and its navigation, task-board clarity, motion, and account controls.
-- **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, and Realtime behavior can be checked. No live project access has been attempted.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 completes the firm-wide Master Task catalogue; M12-T2 completes dated Daily Task assignment and reassignment.
+- **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
 ## 6. Desktop UX & Release Readiness (`M11`)
@@ -346,3 +346,40 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Details:** Install on a clean Windows machine, check packaged assets and secret boundaries, run the backup/restore procedure, confirm tax parameters marked `CONFIRM`, and review the staff pilot metrics.
   - **Done When:** Install and restore are successful, the partner and senior reviewers sign off rule values, and the staff pilot meets its agreed targets.
   - **Commit:** `build(release): validate installer and pilot readiness`
+
+## 7. Online Feature Completion (`M12`)
+
+### Milestone 12 — Task Management & Workflow Completion (`M12`)
+> **Goal:** Complete the connected Master Task → Daily Task → Gate review flow. Shared task records stay in Supabase and are not stored in a local task database.
+
+- [x] **M12-T1: Complete Master Task Management**
+  - **Owner:** Desktop UI + Core / Services
+  - **Depends On:** `M2-T1`, `M2-T2`
+  - **Files:** `src/auditro/ui/views/master_tasks_view.py`, `src/auditro/ui/app_window.py`, `src/auditro/services/task_service.py`, `tests/ui/test_m2_tasks_ui.py`
+  - **Details:** Support create, edit, pause/reactivate, client, gate, priority, recurrence, estimated minutes, and default assignee. Load client and staff choices from connected services and keep all writes behind `TaskService`.
+  - **Done When:** Managers can create, edit, pause, and reactivate catalogue entries; seniors can review them; all writes go through `TaskService`. Live Supabase persistence is checked under `M11-T2`.
+  - **Commit:** `feat(tasks): complete Master Task management`
+
+- [ ] **M12-T2: Add Manager Assignment to the Daily Task Board**
+  - **Owner:** Desktop UI + Core / Services
+  - **Depends On:** `M2-T1`, `M2-T2`, `M12-T1`
+  - **Files:** `src/auditro/ui/views/daily_tasks_view.py`, `src/auditro/services/task_service.py`, `supabase/migrations/0003_task_assignment_guards.sql`, `tests/ui/test_m2_tasks_ui.py`
+  - **Details:** Allow managers/admins to assign and reassign dated tasks to active staff, require a reason when changing an existing owner, and refresh the shared owner state after the RPC succeeds.
+  - **Done When:** Admins and managers can assign dated tasks to active staff, reassignments require an audit reason in the UI and RPC, and successful RPC responses refresh the shared owner display. Live migration and role behavior are checked under `M11-T2`.
+  - **Commit:** `feat(tasks): add manager assignment to Daily Task Board`
+
+- [ ] **M12-T3: Connect Ticket Review to OCR Verification**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M4-T1`, `M5-T1`, `M5-T2`, `M11-T2`
+  - **Files:** `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/services/**`, `src/auditro/ui/views/{tickets_view.py,verify_view.py}`, `supabase/migrations/**`
+  - **Details:** Load a selected ticket's source document and OCR fields, submit reviewer corrections with an audit event, and return to the ticket queue with an updated state. Add numbered migrations only for schema changes.
+  - **Done When:** A real submitted ticket can be opened, verified, resubmitted, and reviewed without placeholder data.
+  - **Commit:** `feat(ocr): connect ticket review and field verification`
+
+- [ ] **M12-T4: Finish Realtime Refresh and Review Reporting**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M1-T2`, `M2-T1`, `M6-T1`, `M11-T2`
+  - **Files:** `src/auditro/data/**`, `src/auditro/services/{activity_service.py,task_service.py,report_service.py}`, `src/auditro/ui/views/{activity_view.py,daily_tasks_view.py,reports_view.py}`
+  - **Details:** Subscribe Daily Tasks and Activity Monitor to Supabase Realtime, make date and role filters explicit, and ensure report CSV exports reflect the current filters and loaded data.
+  - **Done When:** Task ownership and staff activity update across clients without manual refresh, and exported reports match their on-screen scope.
+  - **Commit:** `feat(workspace): finish realtime task and activity updates`

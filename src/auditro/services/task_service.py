@@ -10,6 +10,14 @@ from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
 from auditro.data.repositories.task_repo import TaskRepository
 from auditro.utils.dates_bs import ad_to_bs
 
+MASTER_TASK_GATES = frozenset(
+    {"general", "bill", "vat", "tds", "ledger", "bank", "payroll", "itr", "mail"}
+)
+TASK_PRIORITIES = frozenset({"low", "medium", "high", "urgent"})
+TASK_RECURRENCES = frozenset(
+    {"none", "daily", "weekly", "monthly", "quarterly", "annual"}
+)
+
 
 class TaskService:
     """Manages Master Tasks, Daily Task generation, exclusive self-pick, and assignment."""
@@ -41,8 +49,15 @@ class TaskService:
         """Create a master task (admin/manager only)."""
         if actor.role not in {"admin", "manager"}:
             raise AccessDeniedError("Only Admin or Manager can create Master Tasks.")
-        if not title.strip():
-            raise GateError("Task title is required.")
+        self._validate_master_task_fields(
+            {
+                "title": title,
+                "gate": gate,
+                "priority": priority,
+                "recurrence": recurrence,
+                "est_minutes": est_minutes,
+            }
+        )
         payload: dict[str, Any] = {
             "title": title.strip(),
             "description": description.strip(),
@@ -65,7 +80,50 @@ class TaskService:
         """Update a master task (admin/manager only)."""
         if actor.role not in {"admin", "manager"}:
             raise AccessDeniedError("Only Admin or Manager can edit Master Tasks.")
-        return self.repo.update_master_task(task_id, updates)
+        allowed = {
+            "title",
+            "description",
+            "client_id",
+            "gate",
+            "priority",
+            "recurrence",
+            "est_minutes",
+            "default_assignee_id",
+            "is_active",
+        }
+        unknown = set(updates) - allowed
+        if unknown:
+            raise GateError(f"Unsupported Master Task fields: {', '.join(sorted(unknown))}.")
+        if not updates:
+            raise GateError("Choose at least one Master Task field to update.")
+        self._validate_master_task_fields(updates)
+        payload = dict(updates)
+        if isinstance(payload.get("title"), str):
+            payload["title"] = payload["title"].strip()
+        if isinstance(payload.get("description"), str):
+            payload["description"] = payload["description"].strip()
+        return self.repo.update_master_task(task_id, payload)
+
+    @staticmethod
+    def _validate_master_task_fields(values: dict[str, Any]) -> None:
+        """Validate editable Master Task values before writing to Supabase."""
+        title = values.get("title")
+        if title is not None and (not isinstance(title, str) or not title.strip()):
+            raise GateError("Task title is required.")
+        gate = values.get("gate")
+        if gate is not None and gate not in MASTER_TASK_GATES:
+            raise GateError(f"Unsupported Master Task gate: {gate}.")
+        priority = values.get("priority")
+        if priority is not None and priority not in TASK_PRIORITIES:
+            raise GateError(f"Unsupported task priority: {priority}.")
+        recurrence = values.get("recurrence")
+        if recurrence is not None and recurrence not in TASK_RECURRENCES:
+            raise GateError(f"Unsupported task recurrence: {recurrence}.")
+        est_minutes = values.get("est_minutes")
+        if est_minutes is not None and (
+            not isinstance(est_minutes, int) or not 5 <= est_minutes <= 480
+        ):
+            raise GateError("Estimated effort must be between 5 and 480 minutes.")
 
     def generate_daily_tasks(self, actor: UserProfileDTO, date_ad: date) -> int:
         """Generate today's daily tasks from active master tasks (idempotent)."""
