@@ -35,6 +35,7 @@ Version 0.3 | Read `PRD.md`, `ARCHITECTURE.md`, `TRD.md`, `RULES.md`, and `TASK.
 - Every long-running action disables its trigger button, shows progress/busy state, and surfaces errors gracefully via non-blocking toast/banner or dialog (never uncaught tracebacks).
 - Keyboard accessible (`Tab` order, `Enter` submit, `Esc` close dialog, shortcuts in Verification view).
 - Clean light theme QSS tokens in `src/auditro/ui/theme.py` (clear severity badges: Blocker red, Major orange, Minor amber, Info blue, Pass green).
+- Use the local Lucide SVG icon set for navigation and actions; never use emoji or platform-default pictograms as UI icons.
 
 ## 4. Supabase SQL & Migration Rules
 

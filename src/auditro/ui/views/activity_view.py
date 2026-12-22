@@ -44,7 +44,7 @@ class ActivityView(QWidget):
 
         header = QHBoxLayout()
         title = QLabel("Admin Activity Monitor")
-        title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        title.setObjectName("ViewTitle")
         header.addWidget(title)
         header.addStretch(1)
 

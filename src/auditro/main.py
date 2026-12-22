@@ -15,6 +15,7 @@ from auditro.services.auth_service import AuthService
 from auditro.ui.app_window import MainWindow
 from auditro.ui.theme import build_stylesheet
 from auditro.ui.views.login_view import LoginView
+from auditro.ui.workers import run_in_background
 
 
 def build_application(settings: Settings | None = None) -> tuple[QApplication, MainWindow]:
@@ -32,26 +33,58 @@ def build_application(settings: Settings | None = None) -> tuple[QApplication, M
         gateway = SupabaseGateway(cfg)
         auth_svc = AuthService(AuthRepository(gateway), CredentialStore())
         restored = auth_svc.restore_session()
+
+        login_view: LoginView | None = None
+
+        def _on_login(profile: object) -> None:
+            nonlocal login_view
+            if not isinstance(profile, UserProfileDTO):
+                return
+            if login_view is not None:
+                login_view.close()
+            login_view = None
+            window.bind_workspace(profile, gateway=gateway)
+            window.show()
+
+        def _create_login(*, show: bool = False) -> LoginView:
+            nonlocal login_view
+            login_view = LoginView(auth_svc, cfg.assets_dir)
+            login_view.authenticated.connect(_on_login)
+            window._login_view = login_view  # type: ignore[attr-defined]
+            if show:
+                login_view.show()
+            return login_view
+
+        def _sign_out() -> None:
+            window.sign_out_btn.setDisabled(True)
+
+            def _on_signed_out(_result: object) -> None:
+                window.sign_out_btn.setDisabled(False)
+                window.hide()
+                _create_login(show=True)
+
+            def _on_sign_out_error(code: str, message: str) -> None:
+                window.sign_out_btn.setDisabled(False)
+                window.show_error(code, message)
+
+            run_in_background(
+                auth_svc.sign_out,
+                on_success=_on_signed_out,
+                on_error=_on_sign_out_error,
+            )
+
+        window.sign_out_requested.connect(_sign_out)
         if restored is not None:
             window.bind_workspace(restored, gateway=gateway)
         else:
-            login = LoginView(auth_svc, cfg.assets_dir)
-
-            def _on_login(profile: object) -> None:
-                if isinstance(profile, UserProfileDTO):
-                    login.close()
-                    window.bind_workspace(profile, gateway=gateway)
-                    window.show()
-
-            login.authenticated.connect(_on_login)
-            window._login_view = login  # type: ignore[attr-defined]
+            _create_login()
     else:
         local_actor = UserProfileDTO(
             id="local-offline",
             email="local@auditro.desktop",
             full_name="Local User",
-            role="admin",
-            can_approve_rules=True,
+            role="junior",
+            can_approve_rules=False,
         )
         window.bind_workspace(local_actor, gateway=None)
 

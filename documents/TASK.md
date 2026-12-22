@@ -8,7 +8,7 @@
 
 ## 1. Execution Rules & Non-Negotiables
 
-1. **Work milestone by milestone (`M0` → `M10`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)).
+1. **Work milestone by milestone (`M0` → `M11`), one Task ID at a time.** Never start a dependent milestone until the current milestone meets its **"Done When"** gate ([CONVENTIONS.md §7](CONVENTIONS.md)).
 2. **Hard Technology Constraints (v0.3):**
    - **Windows Desktop `.exe`:** Python 3.12 (`uv`) + **PySide6 (Qt 6)** + **PyInstaller (`--onedir`)** + **Inno Setup**.
    - **No Docker, no SQLite, no Redis, no Celery, no Ollama, no Flask/Jinja2/HTMX/Next.js.**
@@ -308,3 +308,41 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Files per gate:** `rules/<gate>/ruleset.yaml`, `templates_xlsx/<gate>_v1.xlsx`, `src/auditro/pipeline/extract/<gate>.py`, optional `O7` output, `tests/golden/<gate>/*`
   - **Done When:** Golden tests pass, senior peer review approved, Rule Approver activates version.
   - **Commit:** `feat(gate-<name>): add <gate> ruleset, parser, and golden tests`
+
+---
+
+## 5. Current Status & Remaining Work
+
+- **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
+- **Current work:** M11-T1 standardizes the desktop experience and its navigation, task-board clarity, motion, and account controls.
+- **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, and Realtime behavior can be checked. No live project access has been attempted.
+- **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
+
+## 6. Desktop UX & Release Readiness (`M11`)
+
+### Milestone 11 — Desktop UX & Release Readiness (`M11`)
+> **Goal:** Make the desktop workspace coherent and comfortable for daily use, then close live service and pilot gates when project configuration is available.
+
+- [x] **M11-T1: Unify the Light Workspace & Daily Task Board**
+  - **Owner:** Desktop UI (PySide6)
+  - **Depends On:** `M0-T2`, `M2-T2`, `M4-T2`
+  - **Files:** `assets/icons/**`, `assets/README.md`, `documents/{README.md,TASK.md,CONVENTIONS.md}`, `src/auditro/ui/{app_window.py,theme.py}`, `src/auditro/ui/views/{daily_tasks_view.py,master_tasks_view.py,activity_view.py,check_file_view.py}`, `src/auditro/main.py`
+  - **Details:** Apply a white and soft-blue visual system, consistent Lucide SVG navigation icons, grouped role-aware navigation, compact account/date context, table and form states, task summary cards and empty states, subtle view/banner fades, and a working asynchronous Sign Out flow.
+  - **Done When:** The desktop UI is manually inspected at desktop size, role navigation remains intact, task states are clear with and without data, offline cloud pages explain the connection requirement, and Sign Out is wired through the asynchronous auth worker. Live Auth transitions are verified under `M11-T2`.
+  - **Commit:** `style(ui): refresh desktop workspace with light theme`
+
+- [ ] **M11-T2: Connect & Validate the Live Supabase Workspace**
+  - **Owner:** Core / Services + Desktop UI
+  - **Depends On:** `M1-T1`, `M1-T2`, `M2-T1`, `M11-T1`
+  - **Files:** `.env` (local only; never commit), `src/auditro/data/**`, `src/auditro/services/**`, `src/auditro/ui/**`, `supabase/migrations/**`
+  - **Details:** Use the project URL and public anon key supplied by the owner, verify sign-in and inactive-user rejection, check role-scoped RLS access, daily task claim visibility, and activity/task Realtime updates. Record any migration or policy corrections in numbered SQL migrations.
+  - **Done When:** The supplied project accepts the documented flows for active and inactive roles, and all required schema changes are represented in versioned migrations.
+  - **Status:** Waiting for the owner to provide Supabase project configuration.
+
+- [ ] **M11-T3: Clean Windows Install & Pilot Sign-Off**
+  - **Owner:** Packaging + Operations
+  - **Depends On:** `M9-T1`, `M11-T2`
+  - **Files:** `auditro.spec`, `installer/auditro.iss`, `docs/runbooks/**`, release artifacts
+  - **Details:** Install on a clean Windows machine, check packaged assets and secret boundaries, run the backup/restore procedure, confirm tax parameters marked `CONFIRM`, and review the staff pilot metrics.
+  - **Done When:** Install and restore are successful, the partner and senior reviewers sign off rule values, and the staff pilot meets its agreed targets.
+  - **Commit:** `build(release): validate installer and pilot readiness`

@@ -31,7 +31,7 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | 7 | `HISTORY_REFERENCE.md` | Deterministic history checks against approved past data |
 | 8 | `OPERATIONS.md` | Running the `.exe`, Supabase backups/monitoring, single-PC n8n, releases, auto-update, runbooks |
 | 9 | `CONVENTIONS.md` | Engineering rules for humans and coding agents |
-| 10 | `TASK.md` | Milestone-by-milestone build plan (`M0` → `M10`) with frozen Core vs UI contracts |
+| 10 | `TASK.md` | Milestone-by-milestone build plan (`M0` → `M11`) with frozen Core vs UI contracts |
 | 11 | `GITHUB.md` | Git commit message and staging rules |
 
 ## Build Order (Milestones)
@@ -49,6 +49,7 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | M8 Optional OpenRouter AI Helper | PII-redacted advisory helper (`Info` summary, reply draft, gate suggestion) using `keyring` | Works gracefully on 429/offline; never modifies pass/fail |
 | M9 Packaging, Auto-Update & Pilot | Inno Setup installer, release checklist, backup/restore drill, pilot with staff & clients | Installer works on clean Windows laptops; pilot metrics reviewed |
 | M10 Additional Gates Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, and senior sign-off |
+| M11 Desktop UX & Release Readiness | Light desktop workspace, Supabase validation, clean install & pilot sign-off | UI polish is complete; live validation awaits owner-provided Supabase configuration |
 
 ## Note on Previous Web Prototype
 

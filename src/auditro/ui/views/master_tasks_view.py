@@ -89,7 +89,7 @@ class MasterTasksView(QWidget):
 
         header = QHBoxLayout()
         title = QLabel("Master Task List")
-        title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        title.setObjectName("ViewTitle")
         header.addWidget(title)
         header.addStretch(1)
 

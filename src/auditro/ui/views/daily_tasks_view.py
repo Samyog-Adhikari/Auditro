@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate, Signal
+from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
     QDateEdit,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -50,22 +52,26 @@ class DailyTasksView(QWidget):
         self.actor = actor
         self._all_items: list[DailyTaskDTO] = []
         self._scope = "all"
+        self._metric_values: dict[str, QLabel] = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(13)
 
         header = QHBoxLayout()
+        header.setSpacing(9)
         title = QLabel("Daily Task Board")
-        title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        title.setObjectName("ViewTitle")
         header.addWidget(title)
 
         ad_today, bs_today = ktm_today_ad_and_bs()
         self.date_edit = QDateEdit(QDate(ad_today.year, ad_today.month, ad_today.day))
+        self.date_edit.setDisplayFormat("dd MMM yyyy")
+        self.date_edit.setMinimumWidth(122)
         self.date_edit.setCalendarPopup(True)
         self.date_edit.dateChanged.connect(self._on_date_changed)
         self.bs_badge = QLabel(f"BS {bs_today}")
-        self.bs_badge.setStyleSheet("color:#64748B; font-weight:600;")
+        self.bs_badge.setObjectName("DateBadge")
         header.addSpacing(12)
         header.addWidget(self.date_edit)
         header.addWidget(self.bs_badge)
@@ -80,6 +86,30 @@ class DailyTasksView(QWidget):
         self.refresh_btn.clicked.connect(self.refresh)
         header.addWidget(self.refresh_btn)
         layout.addLayout(header)
+
+        metrics = QHBoxLayout()
+        metrics.setContentsMargins(0, 0, 0, 0)
+        metrics.setSpacing(10)
+        for key, label in (
+            ("total", "TASKS FOR THIS DAY"),
+            ("open", "OPEN FOR PICKUP"),
+            ("active", "IN PROGRESS"),
+            ("done", "COMPLETED"),
+        ):
+            card = QFrame()
+            card.setObjectName("TaskMetricCard")
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(14, 11, 14, 11)
+            card_layout.setSpacing(2)
+            value = QLabel("0")
+            value.setObjectName("TaskMetricValue")
+            caption = QLabel(label)
+            caption.setObjectName("TaskMetricLabel")
+            card_layout.addWidget(value)
+            card_layout.addWidget(caption)
+            metrics.addWidget(card, 1)
+            self._metric_values[key] = value
+        layout.addLayout(metrics)
 
         # Scope tabs
         tabs_row = QHBoxLayout()
@@ -99,8 +129,23 @@ class DailyTasksView(QWidget):
         layout.addLayout(tabs_row)
 
         self.status_label = QLabel("")
-        self.status_label.setStyleSheet("color:#64748B; font-size:12px;")
+        self.status_label.setObjectName("WorkspaceHint")
         layout.addWidget(self.status_label)
+
+        self.empty_state = QFrame()
+        self.empty_state.setProperty("card", True)
+        empty_layout = QVBoxLayout(self.empty_state)
+        empty_layout.setContentsMargins(20, 23, 20, 23)
+        empty_layout.setSpacing(6)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title = QLabel("No tasks for this day yet")
+        self.empty_title.setObjectName("EmptyStateTitle")
+        self.empty_hint = QLabel("Choose another date or generate the daily task list.")
+        self.empty_hint.setObjectName("EmptyStateHint")
+        empty_layout.addWidget(self.empty_title, alignment=Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(self.empty_hint, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_state, 1)
+        self.empty_state.hide()
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -108,6 +153,10 @@ class DailyTasksView(QWidget):
         )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.verticalHeader().setVisible(False)
         hdr = self.table.horizontalHeader()
         if hdr is not None:
@@ -174,7 +223,39 @@ class DailyTasksView(QWidget):
 
     def _render_table(self) -> None:
         items = self._filtered_items()
+        self._metric_values["total"].setText(str(len(self._all_items)))
+        self._metric_values["open"].setText(
+            str(
+                sum(
+                    1
+                    for task in self._all_items
+                    if task.status == "Open" and not task.assigned_to
+                )
+            )
+        )
+        self._metric_values["active"].setText(
+            str(sum(1 for task in self._all_items if task.status == "InProgress"))
+        )
+        self._metric_values["done"].setText(
+            str(sum(1 for task in self._all_items if task.status == "Done"))
+        )
         self.table.setRowCount(len(items))
+        self.table.setVisible(bool(items))
+        self.empty_state.setVisible(not items)
+        if not items:
+            titles = {
+                "all": "No tasks for this day yet",
+                "open": "The open pool is clear",
+                "mine": "No tasks assigned to you",
+                "others": "No tasks picked by teammates",
+                "done": "No completed tasks yet",
+            }
+            self.empty_title.setText(titles.get(self._scope, "No tasks found"))
+            self.empty_hint.setText(
+                "Choose another date or generate the daily task list."
+                if self._scope == "all"
+                else "Try another task filter or choose a different date."
+            )
         for r, task in enumerate(items):
             vals = [
                 task.task_code,
@@ -187,9 +268,27 @@ class DailyTasksView(QWidget):
             for c, val in enumerate(vals):
                 self.table.setItem(r, c, QTableWidgetItem(val))
 
+            priority_item = self.table.item(r, 4)
+            if priority_item is not None:
+                priority_colors = {
+                    "urgent": "#BF3F4C",
+                    "high": "#B96424",
+                    "medium": "#9A741B",
+                    "low": "#718096",
+                }
+                priority_item.setForeground(
+                    QColor(priority_colors.get(task.priority.lower(), "#52637B"))
+                )
+                priority_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+
+            owner_item = self.table.item(r, 5)
+            if owner_item is not None:
+                owner_color = "#28815A" if task.assigned_to is None else "#52637B"
+                owner_item.setForeground(QColor(owner_color))
+
             action_wrap = QWidget()
             action_layout = QHBoxLayout(action_wrap)
-            action_layout.setContentsMargins(4, 2, 4, 2)
+            action_layout.setContentsMargins(4, 0, 4, 0)
             action_layout.setSpacing(4)
 
             if task.status == "Open" and task.assigned_to is None:
@@ -226,7 +325,10 @@ class DailyTasksView(QWidget):
             action_layout.addStretch(1)
             self.table.setCellWidget(r, 6, action_wrap)
 
-        self.status_label.setText(f"Showing {len(items)} of {len(self._all_items)} task(s).")
+        self.status_label.setText(
+            f"Showing {len(items)} of {len(self._all_items)} task(s) · "
+            "Shared ownership updates with the team."
+        )
 
     def _on_date_changed(self) -> None:
         self.bs_badge.setText(f"BS {ad_to_bs(self.selected_date())}")

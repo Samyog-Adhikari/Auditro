@@ -35,10 +35,11 @@ class _DropZone(QFrame):
         self._on_file = on_file
         self.setAcceptDrops(True)
         self.setProperty("card", True)
-        self.setMinimumHeight(76)
+        self.setObjectName("DropZone")
+        self.setMinimumHeight(100)
         lay = QHBoxLayout(self)
         self.label = QLabel(
-            "Drag & drop a #bill Excel (.xlsx) file here, or click Browse..."
+            "Drop a source document here\nExcel, PDF, image or Word document · or choose Browse"
         )
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.label)
@@ -124,6 +125,7 @@ class CheckFileView(QWidget):
 
         self.summary_label = QLabel("No file checked yet.")
         self.summary_label.setProperty("card", True)
+        self.summary_label.setText("Drop a file or browse to start a local check.")
         layout.addWidget(self.summary_label)
 
         self.table = QTableWidget(0, 5)
@@ -138,6 +140,7 @@ class CheckFileView(QWidget):
 
         self._populate_clients(self._clients)
         if not self._clients and self.client_service is not None:
+            self.summary_label.setText("Loading active client profiles...")
             self.refresh_clients()
 
     def _populate_clients(self, clients: list[ClientDTO]) -> None:
@@ -145,6 +148,19 @@ class CheckFileView(QWidget):
         self.client_combo.clear()
         for c in clients:
             self.client_combo.addItem(f"{c.code} — {c.legal_name}", c)
+        if not clients:
+            message = (
+                "No active clients found"
+                if self.client_service is not None
+                else "Connect to workspace to load clients"
+            )
+            self.client_combo.addItem(message)
+        self.client_combo.setEnabled(bool(clients))
+        self.run_btn.setEnabled(bool(clients))
+        if not clients and self.client_service is None:
+            self.summary_label.setText(
+                "Connect to the firm workspace to load a client profile and run a check."
+            )
 
     def refresh_clients(self) -> None:
         if self.client_service is None:
