@@ -157,6 +157,47 @@ TicketStatus = Literal[
     "Error",
 ]
 
+IntakeChannel = Literal["app", "email"]
+IntakeRequestStatus = Literal[
+    "queued",
+    "processing",
+    "needs_verification",
+    "ready_for_review",
+    "failed",
+]
+
+
+class IntakeRequestDTO(BaseModel, frozen=True):
+    """Safe status/details for a Drive file submitted to the shared gate pipeline."""
+
+    id: str
+    channel: IntakeChannel
+    request_key: str
+    message_id: str | None = None
+    actor_id: str | None = None
+    sender_email: str | None = None
+    client_id: str | None = None
+    client_code: str
+    gate: str
+    drive_file_id: str
+    file_revision_id: str | None = None
+    file_md5: str | None = None
+    file_modified_at: datetime | None = None
+    file_name: str | None = None
+    file_mime_type: str | None = None
+    file_size_bytes: int | None = None
+    file_sha256: str | None = None
+    status: IntakeRequestStatus = "queued"
+    attempt_count: int = 0
+    max_attempts: int = 5
+    safe_error_code: str | None = None
+    reply_text: str | None = None
+    ticket_id: str | None = None
+    round_id: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    completed_at: datetime | None = None
+
 
 class TicketSummaryDTO(BaseModel, frozen=True):
     """Ticket queue row summary."""
