@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from auditro.data.dtos import CheckFileResultDTO, ClientDTO, RuleSetSummaryDTO, UserProfileDTO
 from auditro.services.rule_service import RuleService
@@ -81,6 +82,8 @@ class RulesView(QWidget):
 
     def refresh(self) -> None:
         def _on_ok(res: object) -> None:
+            if not isValid(self):
+                return
             if isinstance(res, list):
                 self._items = res
                 self.table.setRowCount(len(res))
@@ -93,6 +96,8 @@ class RulesView(QWidget):
                         self.table.setItem(r, 4, QTableWidgetItem(str(item.rule_count)))
 
         def _on_err(_code: str, msg: str) -> None:
+            if not isValid(self):
+                return
             self.status_label.setText(f"Failed to load rulesets: {msg}")
 
         run_in_background(
@@ -124,6 +129,8 @@ class RulesView(QWidget):
         self.status_label.setText(f"Running dry run on {file_path.name}...")
 
         def _on_ok(res: object) -> None:
+            if not isValid(self):
+                return
             if isinstance(res, CheckFileResultDTO):
                 verdict = "PASSED" if res.passed else "FAILED"
                 self.status_label.setText(
@@ -132,6 +139,8 @@ class RulesView(QWidget):
                 )
 
         def _on_err(_code: str, msg: str) -> None:
+            if not isValid(self):
+                return
             QMessageBox.warning(self, "Dry Run Failed", msg)
 
         run_in_background(
@@ -158,10 +167,12 @@ class RulesView(QWidget):
             return
 
         def _on_ok(_res: object) -> None:
-            self.refresh()
+            if isValid(self):
+                self.refresh()
 
         def _on_err(_code: str, msg: str) -> None:
-            QMessageBox.warning(self, "Approval Failed", msg)
+            if isValid(self):
+                QMessageBox.warning(self, "Approval Failed", msg)
 
         run_in_background(
             lambda: self.rule_service.approve_version(

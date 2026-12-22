@@ -139,6 +139,7 @@ class ClientsView(QWidget):
         self._clients: list[ClientDTO] = []
         self._services: list[ClientServiceDTO] = []
         self._selected_client: ClientDTO | None = None
+        self._pending_client_id: str | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -245,6 +246,18 @@ class ClientsView(QWidget):
                     self.clients_table.setItem(
                         row, 4, QTableWidgetItem("Active" if c.is_active else "Inactive")
                     )
+                if self._pending_client_id:
+                    target = next(
+                        (
+                            row
+                            for row, client in enumerate(self._clients)
+                            if client.id == self._pending_client_id
+                        ),
+                        None,
+                    )
+                    self._pending_client_id = None
+                    if target is not None:
+                        self.clients_table.selectRow(target)
 
         def _on_err(_code: str, msg: str) -> None:
             self.srv_label.setText(f"Failed to load clients: {msg}")
@@ -254,6 +267,12 @@ class ClientsView(QWidget):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def open_client(self, client_id: str) -> None:
+        """Navigate to one RLS-visible client returned by global search."""
+        self._pending_client_id = client_id
+        self.search_input.clear()
+        self.refresh()
 
     def _on_client_selected(self) -> None:
         rows = self.clients_table.selectionModel().selectedRows()

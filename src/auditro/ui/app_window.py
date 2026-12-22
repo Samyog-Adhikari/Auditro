@@ -1,10 +1,11 @@
 """Main desktop window with role-aware sidebar, logo slot, status bar, and view stack."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -12,9 +13,11 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPushButton,
     QScrollArea,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -22,28 +25,44 @@ from PySide6.QtWidgets import (
 from auditro import __version__
 from auditro.core.config import Settings
 from auditro.data.client import SupabaseGateway
-from auditro.data.dtos import UserProfileDTO
+from auditro.data.dtos import DailyTaskDTO, UserProfileDTO
 from auditro.data.repositories.activity_repo import ActivityRepository
 from auditro.data.repositories.client_repo import ClientRepository
+from auditro.data.repositories.compliance_repo import ComplianceRepository
+from auditro.data.repositories.document_request_repo import DocumentRequestRepository
 from auditro.data.repositories.rule_repo import RuleRepository
+from auditro.data.repositories.search_repo import SearchRepository
 from auditro.data.repositories.task_repo import TaskRepository
+from auditro.data.repositories.task_time_repo import TaskTimeRepository
 from auditro.data.repositories.ticket_repo import TicketRepository
+from auditro.data.repositories.user_admin_repo import UserAdminRepository
 from auditro.services.activity_service import ActivityService
 from auditro.services.approval_service import ApprovalService
 from auditro.services.client_service import ClientService
+from auditro.services.compliance_service import ComplianceService
+from auditro.services.document_request_service import DocumentRequestService
 from auditro.services.drive_service import DriveService
+from auditro.services.realtime_service import RealtimeService
 from auditro.services.report_service import ReportService
 from auditro.services.rule_service import RuleService
+from auditro.services.search_service import SearchService
 from auditro.services.task_service import TaskService
+from auditro.services.task_time_service import TaskTimeService
 from auditro.services.ticket_service import TicketService
+from auditro.services.user_admin_service import UserAdminService
 from auditro.ui.views.activity_view import ActivityView
+from auditro.ui.views.batch_check_view import BatchCheckView
 from auditro.ui.views.check_file_view import CheckFileView
 from auditro.ui.views.clients_view import ClientsView
+from auditro.ui.views.compliance_calendar_view import ComplianceCalendarView
 from auditro.ui.views.daily_tasks_view import DailyTasksView
+from auditro.ui.views.document_requests_view import DocumentRequestsView
+from auditro.ui.views.global_search_dialog import GlobalSearchDialog
 from auditro.ui.views.master_tasks_view import MasterTasksView
 from auditro.ui.views.reports_view import ReportsView
 from auditro.ui.views.rules_view import RulesView
 from auditro.ui.views.settings_view import SettingsView
+from auditro.ui.views.staff_access_view import StaffAccessView
 from auditro.ui.views.tickets_view import TicketsView
 from auditro.ui.views.verify_view import VerifyView
 from auditro.ui.views.waivers_view import WaiversView
@@ -68,11 +87,29 @@ NAV_ITEMS: tuple[NavItem, ...] = (
         ("junior", "senior", "manager", "partner", "admin"),
         "WORKSPACE",
     ),
+    NavItem(
+        "compliance_calendar",
+        "Compliance Calendar",
+        ("junior", "senior", "manager", "partner", "admin"),
+        "WORKSPACE",
+    ),
+    NavItem(
+        "document_requests",
+        "Client Documents",
+        ("junior", "senior", "manager", "partner", "admin"),
+        "WORKSPACE",
+    ),
     NavItem("master_tasks", "Master Tasks", ("senior", "manager", "partner", "admin"), "WORKSPACE"),
     NavItem("activity", "Activity Monitor", ("manager", "partner", "admin"), "WORKSPACE"),
     NavItem(
         "check_file",
         "Check File",
+        ("junior", "senior", "manager", "partner", "admin"),
+        "QUALITY REVIEW",
+    ),
+    NavItem(
+        "batch_check",
+        "Batch Check",
         ("junior", "senior", "manager", "partner", "admin"),
         "QUALITY REVIEW",
     ),
@@ -89,6 +126,7 @@ NAV_ITEMS: tuple[NavItem, ...] = (
         "QUALITY REVIEW",
     ),
     NavItem("clients", "Clients", ("senior", "manager", "partner", "admin"), "ADMINISTRATION"),
+    NavItem("staff_access", "Staff & Access", ("admin",), "ADMINISTRATION"),
     NavItem(
         "rules",
         "Rules & Dry Run",
@@ -112,17 +150,22 @@ NAV_ITEMS: tuple[NavItem, ...] = (
 
 NAV_ICONS: dict[str, str] = {
     "daily_tasks": "list-todo",
+    "compliance_calendar": "calendar-days",
+    "document_requests": "file-question",
     "master_tasks": "clipboard-list",
     "activity": "activity",
     "check_file": "file-check",
+    "batch_check": "files",
     "tickets": "ticket",
     "verify": "scan-search",
     "clients": "users-round",
+    "staff_access": "user-round-cog",
     "rules": "list-checks",
     "waivers": "shield-check",
     "reports": "chart-no-axes-combined",
     "settings": "settings-2",
 }
+
 
 class MainWindow(QMainWindow):
     """Primary desktop window hosting navigation, toast banner, and stacked views."""
@@ -132,6 +175,16 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings) -> None:
         super().__init__()
         self.settings = settings
+        self._search_service: SearchService | None = None
+        self._notifications_enabled = True
+        self._notification_target: tuple[str, str] | None = None
+        self._realtime_service: RealtimeService | None = None
+        self._realtime_status_base = "Supabase: Connected"
+        self._realtime_pending_tables: set[str] = set()
+        self._realtime_refresh_timer = QTimer(self)
+        self._realtime_refresh_timer.setSingleShot(True)
+        self._realtime_refresh_timer.setInterval(300)
+        self._realtime_refresh_timer.timeout.connect(self._refresh_realtime_views)
         self.setWindowTitle(f"Auditro v{__version__} — Quality Review Gate & Task Workspace")
         self.resize(1360, 860)
         self.setMinimumSize(1040, 680)
@@ -230,6 +283,7 @@ class MainWindow(QMainWindow):
         self.sign_out_btn.setProperty("secondary", True)
         self.sign_out_btn.hide()
         self.sign_out_btn.clicked.connect(self.sign_out_requested.emit)
+        self.sign_out_requested.connect(self.stop_realtime)
         profile_layout.addWidget(self.sign_out_btn)
         side_layout.addWidget(profile)
 
@@ -304,6 +358,27 @@ class MainWindow(QMainWindow):
         self.connection_label.setObjectName("ConnectionStatus")
         self.connection_label.setProperty("state", "offline")
         self.statusBar().addWidget(self.connection_label)
+        self.tray_icon = QSystemTrayIcon(QIcon(str(settings.assets_dir / "logo.svg")), self)
+        self.tray_icon.setToolTip("Auditro workspace notifications")
+        tray_menu = QMenu(self)
+        show_action = QAction("Open Auditro", self)
+        show_action.triggered.connect(self._show_from_tray)
+        tray_menu.addAction(show_action)
+        tray_menu.addSeparator()
+        exit_action = QAction("Exit", self)
+        exit_action.triggered.connect(self.close)
+        tray_menu.addAction(exit_action)
+        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.messageClicked.connect(self._open_notification_target)
+        self.tray_icon.activated.connect(
+            lambda reason: self._show_from_tray()
+            if reason == QSystemTrayIcon.ActivationReason.Trigger
+            else None
+        )
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_icon.show()
+        self.search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        self.search_shortcut.activated.connect(self._open_global_search)
 
         self.apply_role_visibility("junior")
         self.switch_view("daily_tasks")
@@ -360,11 +435,13 @@ class MainWindow(QMainWindow):
             visible = role in item.min_roles
             btn.setVisible(visible)
         for section, label in self.nav_sections.items():
-            label.setVisible(any(
-                item.section == section
-                and self.nav_buttons[item.key].isVisibleTo(self.nav_content)
-                for item in NAV_ITEMS
-            ))
+            label.setVisible(
+                any(
+                    item.section == section
+                    and self.nav_buttons[item.key].isVisibleTo(self.nav_content)
+                    for item in NAV_ITEMS
+                )
+            )
         if full_name:
             self.user_badge.setText(f"{full_name} ({role})")
             self.user_role_label.setText("Signed in")
@@ -404,26 +481,55 @@ class MainWindow(QMainWindow):
         gateway: SupabaseGateway | None = None,
     ) -> None:
         """Instantiate and register all desktop views for the active user session."""
+        self.stop_realtime()
         is_prod = self.settings.auditor_env == "prod"
+        self._search_service = SearchService(SearchRepository(gateway)) if gateway else None
         rules_dir = self.settings.rules_dir
         matrix_path = rules_dir / "approval_matrix.yaml"
 
         ticket_repo = TicketRepository(gateway) if gateway else None
         rule_repo = RuleRepository(gateway) if gateway else None
 
-        ticket_svc = TicketService(ticket_repo, rules_dir=rules_dir, production=is_prod)
-        rule_svc = RuleService(rule_repo, rules_dir=rules_dir)
-        drive_svc = DriveService()
-
-        self.register_view("check_file", CheckFileView(ticket_svc, actor=actor))
-        self.register_view("rules", RulesView(rule_svc, actor))
-        self.register_view(
-            "settings",
-            SettingsView(self.settings, drive_service=drive_svc, actor=actor),
+        ticket_svc = TicketService(
+            ticket_repo,
+            rules_dir=rules_dir,
+            production=is_prod,
+            ocr_langs=self.settings.ocr_langs,
+            tesseract_path=(
+                str(self.settings.tesseract_path) if self.settings.tesseract_path else None
+            ),
+            ocr_max_pages=self.settings.ocr_max_pages,
+            ocr_page_timeout_s=self.settings.ocr_page_timeout_s,
         )
+        rule_svc = RuleService(rule_repo, rules_dir=rules_dir)
+        drive_svc = DriveService(
+            client_id=self.settings.google_oauth_client_id,
+            redirect_uri=self.settings.google_oauth_redirect_uri,
+        )
+        settings_view = SettingsView(self.settings, drive_service=drive_svc, actor=actor)
+        settings_view.notifications_changed.connect(self.set_notifications_enabled)
+        self.set_notifications_enabled(settings_view.notifications_enabled)
+        self.register_view("settings", settings_view)
+
+        self.register_view("rules", RulesView(rule_svc, actor))
 
         if gateway is None:
-            for key in ("daily_tasks", "master_tasks", "activity", "tickets", "verify", "clients"):
+            check_file_view = CheckFileView(ticket_svc, actor=actor, drive_service=drive_svc)
+            check_file_view.set_watch_folder(settings_view.scan_watch_folder)
+            settings_view.scan_watch_folder_changed.connect(check_file_view.set_watch_folder)
+            self.register_view("check_file", check_file_view)
+            self.register_view("batch_check", BatchCheckView(ticket_svc, actor=actor))
+            for key in (
+                "daily_tasks",
+                "compliance_calendar",
+                "document_requests",
+                "master_tasks",
+                "activity",
+                "tickets",
+                "verify",
+                "clients",
+                "staff_access",
+            ):
                 self.register_view(key, self._make_placeholder_view(self.nav_buttons[key].text()))
             for key in ("waivers", "reports"):
                 self.register_view(key, self._make_placeholder_view(self.nav_buttons[key].text()))
@@ -435,23 +541,183 @@ class MainWindow(QMainWindow):
         approval_svc = ApprovalService(gateway, matrix_path=matrix_path)
         report_svc = ReportService(gateway)
         task_svc = TaskService(TaskRepository(gateway))
+        task_time_svc = TaskTimeService(TaskTimeRepository(gateway))
         activity_svc = ActivityService(ActivityRepository(gateway))
         client_svc = ClientService(ClientRepository(gateway))
-        self.register_view("daily_tasks", DailyTasksView(task_svc, actor))
+        user_admin_svc = UserAdminService(UserAdminRepository(gateway))
+        compliance_svc = ComplianceService(ComplianceRepository(gateway))
+        document_request_svc = DocumentRequestService(DocumentRequestRepository(gateway))
+        check_file_view = CheckFileView(
+            ticket_svc,
+            client_service=client_svc,
+            actor=actor,
+            drive_service=drive_svc,
+        )
+        check_file_view.set_watch_folder(settings_view.scan_watch_folder)
+        settings_view.scan_watch_folder_changed.connect(check_file_view.set_watch_folder)
+        daily_view = DailyTasksView(task_svc, actor, task_time_service=task_time_svc)
+        daily_view.notification_requested.connect(self.show_tray_notification)
+        daily_view.open_in_checker.connect(
+            lambda task: self._open_daily_task_in_checker(check_file_view, actor, task)
+        )
+        self.register_view("daily_tasks", daily_view)
+        self.register_view(
+            "compliance_calendar",
+            ComplianceCalendarView(compliance_svc, client_svc, actor),
+        )
+        self.register_view(
+            "document_requests",
+            DocumentRequestsView(document_request_svc, client_svc, actor),
+        )
         self.register_view("master_tasks", MasterTasksView(task_svc, actor, client_svc))
         self.register_view("activity", ActivityView(activity_svc, actor))
-        self.register_view(
-            "tickets", TicketsView(ticket_svc, actor, client_svc, approval_svc)
+        tickets_view = TicketsView(ticket_svc, actor, client_svc, approval_svc)
+        tickets_view.notification_requested.connect(self.show_tray_notification)
+        tickets_view.resubmit_requested.connect(
+            lambda ticket_id, client_id, gate: self._open_ticket_resubmission(
+                check_file_view, ticket_id, client_id, gate
+            )
         )
+        self.register_view("tickets", tickets_view)
         self.register_view("verify", VerifyView())
         self.register_view("clients", ClientsView(client_svc, actor))
+        self.register_view(
+            "staff_access", StaffAccessView(user_admin_svc, client_svc, actor)
+        )
         self.register_view("waivers", WaiversView(approval_svc))
         self.register_view("reports", ReportsView(report_svc, actor))
-        self.register_view(
-            "check_file",
-            CheckFileView(ticket_svc, client_service=client_svc, actor=actor),
-        )
-        self.set_connection_status(f"Supabase: Connected ({actor.email})")
+        self.register_view("check_file", check_file_view)
+        self.register_view("batch_check", BatchCheckView(ticket_svc, client_svc, actor))
+        self._realtime_status_base = f"Supabase: Connected ({actor.email})"
+        self.set_connection_status(f"{self._realtime_status_base} · Realtime connecting")
+
+        realtime_service = RealtimeService(gateway)
+        realtime_service.table_changed.connect(self._queue_realtime_refresh)
+        realtime_service.status_changed.connect(self._show_realtime_status)
+        self._realtime_service = realtime_service
+        realtime_service.start()
 
         self.apply_role_visibility(actor.role, full_name=actor.full_name)
         self.switch_view("daily_tasks")
+
+    def stop_realtime(self) -> None:
+        """Stop any old session's background Realtime socket."""
+        service = self._realtime_service
+        self._realtime_service = None
+        if service is not None:
+            service.stop()
+
+    def _show_realtime_status(self, status: str) -> None:
+        self.set_connection_status(f"{self._realtime_status_base} · {status}")
+
+    def _queue_realtime_refresh(self, table_name: str) -> None:
+        self._realtime_pending_tables.add(table_name)
+        self._realtime_refresh_timer.start()
+
+    def _refresh_realtime_views(self) -> None:
+        tables = self._realtime_pending_tables
+        self._realtime_pending_tables = set()
+        view_keys: set[str] = set()
+        if "daily_tasks" in tables:
+            view_keys.update({"daily_tasks", "activity"})
+        if "activity_log" in tables:
+            view_keys.add("activity")
+        if "tickets" in tables:
+            view_keys.update({"tickets", "activity"})
+        for view_key in view_keys:
+            widget = self.stack.widget(self.view_indices[view_key])
+            refresh = getattr(widget, "refresh", None)
+            if callable(refresh):
+                refresh()
+
+    def _open_ticket_resubmission(
+        self,
+        check_file_view: CheckFileView,
+        ticket_id: str,
+        client_id: str,
+        gate: str,
+    ) -> None:
+        """Open Check File with the selected non-final ticket as round target."""
+        self.switch_view("check_file")
+        check_file_view.prepare_resubmission(ticket_id, client_id, gate)
+
+    def _open_daily_task_in_checker(
+        self, check_file_view: CheckFileView, actor: UserProfileDTO, task: object
+    ) -> None:
+        """Open the checker with a gate task's client, gate, and persistence link."""
+        if not isinstance(task, DailyTaskDTO):
+            self.show_error("TASK_CONTEXT_INVALID", "The selected Daily Task is unavailable.")
+            return
+        if (
+            task.assigned_to != actor.id
+            or task.status != "InProgress"
+            or task.gate == "general"
+        ):
+            self.show_error("TASK_NOT_READY", "Start an assigned gate task before checking a file.")
+            return
+        if task.client_id is None:
+            self.show_error("TASK_CLIENT_MISSING", "This gate task has no client assigned.")
+            return
+        self.switch_view("check_file")
+        check_file_view.prepare_daily_task(task)
+
+    def _open_global_search(self) -> None:
+        """Open the Ctrl+K palette and navigate to an authorized result."""
+        service = self._search_service
+        if service is None:
+            self.show_error("SEARCH_OFFLINE", "Sign in to search workspace records.")
+            return
+        dialog = GlobalSearchDialog(service, self)
+        dialog.query_input.setFocus()
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        result = dialog.selected_result
+        if result is None:
+            return
+        self.switch_view(result.target_view)
+        widget = self.stack.widget(self.view_indices[result.target_view])
+        target_method = "open_ticket" if result.target_view == "tickets" else "open_client"
+        opener = getattr(widget, target_method, None)
+        if callable(opener):
+            opener(result.target_id)
+
+    def set_notifications_enabled(self, enabled: bool) -> None:
+        """Respect the per-user notification setting while keeping the tray menu available."""
+        self._notifications_enabled = enabled
+
+    def show_tray_notification(self, target_view: str, target_id: str, message: str) -> None:
+        """Show an ID-only task/ticket alert and remember its safe destination."""
+        if not self._notifications_enabled:
+            return
+        if target_view not in {"daily_tasks", "tickets"} or not target_id:
+            return
+        self._notification_target = (target_view, target_id)
+        if self.tray_icon.isVisible():
+            self.tray_icon.showMessage(
+                "Auditro",
+                message,
+                QSystemTrayIcon.MessageIcon.Information,
+                6000,
+            )
+        else:
+            self.show_error("WORKSPACE_UPDATE", message)
+
+    def _open_notification_target(self) -> None:
+        target = self._notification_target
+        if target is None:
+            self._show_from_tray()
+            return
+        view_key, identity = target
+        self._show_from_tray()
+        self.switch_view(view_key)
+        view = self.stack.widget(self.view_indices[view_key])
+        opener_name = "open_ticket" if view_key == "tickets" else "open_task"
+        opener = getattr(view, opener_name, None)
+        if callable(opener):
+            opener(identity)
+        self._notification_target = None
+
+    def _show_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
