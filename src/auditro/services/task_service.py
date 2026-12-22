@@ -29,6 +29,40 @@ class TaskService:
         """Return active staff list for assignment dialogs."""
         return self.repo.list_staff_directory()
 
+    def list_handover_candidates(
+        self, actor: UserProfileDTO, staff_id: str
+    ) -> list[DailyTaskDTO]:
+        """Preview all active assignments before an Admin handover."""
+        self._ensure_handover_admin(actor)
+        if not staff_id.strip():
+            raise GateError("Select the staff member whose work is being handed over.")
+        return self.repo.list_handover_candidates(staff_id)
+
+    def handover_tasks(
+        self,
+        actor: UserProfileDTO,
+        staff_id: str,
+        replacements: dict[str, str],
+        reason: str,
+    ) -> list[DailyTaskDTO]:
+        """Apply an all-or-nothing handover for every open assignment."""
+        self._ensure_handover_admin(actor)
+        if not staff_id.strip() or not replacements:
+            raise GateError("A staff member and all replacement owners are required.")
+        if len(reason.strip()) < 8:
+            raise GateError("Add a clear reason for the leave handover.")
+        if any(
+            not task_id.strip() or not user_id.strip() or user_id == staff_id
+            for task_id, user_id in replacements.items()
+        ):
+            raise GateError("Choose a different active replacement for every task.")
+        return self.repo.handover_tasks(staff_id, replacements, reason.strip())
+
+    @staticmethod
+    def _ensure_handover_admin(actor: UserProfileDTO) -> None:
+        if not actor.is_active or actor.role != "admin":
+            raise AccessDeniedError("Only an active Admin can perform leave handover.")
+
     def list_master_tasks(self, *, active_only: bool = False) -> list[MasterTaskDTO]:
         """List master tasks."""
         return self.repo.list_master_tasks(active_only=active_only)
@@ -261,6 +295,11 @@ class TaskService:
         note: str = "",
     ) -> DailyTaskDTO:
         """Validate transition edge and update daily task status."""
+        normalized_note = note.strip()
+        if to_status == "Done" and task.gate != "general":
+            raise GateError("Gate tasks are completed when their linked ticket is released.")
+        if to_status == "Done" and not normalized_note:
+            raise GateError("Add a completion note before marking this task done.")
         is_admin = actor.role in {"admin", "manager"}
         is_assignee = task.assigned_to == actor.id
         if not is_admin and not is_assignee:
@@ -269,12 +308,12 @@ class TaskService:
             task.status,
             to_status,
             TaskTransitionContext(
-                reason=note,
+                reason=normalized_note,
                 is_admin_or_manager=is_admin,
                 is_assignee=is_assignee,
             ),
         )
-        return self.repo.transition_daily_task(task.id, to_status, note)
+        return self.repo.transition_daily_task(task.id, to_status, normalized_note)
 
     def list_task_comments(
         self, actor: UserProfileDTO, task: DailyTaskDTO

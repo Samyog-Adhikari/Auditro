@@ -92,13 +92,54 @@ class TaskRepository:
         """Fetch all daily tasks for a date with owner and client names visible to all staff."""
         res = (
             self.gateway.client.table("daily_tasks")
-            .select("*, clients(code), profiles!daily_tasks_assigned_to_fkey(full_name)")
+            .select(
+                "*, clients(code), profiles!daily_tasks_assigned_to_fkey(full_name), "
+                "master_tasks(est_minutes)"
+            )
             .eq("task_date_ad", date_ad.isoformat())
             .order("task_code")
             .execute()
         )
         rows: list[dict[str, Any]] = getattr(res, "data", None) or []
         return [self._parse_daily_row(r) for r in rows]
+
+    def list_handover_candidates(self, staff_id: str) -> list[DailyTaskDTO]:
+        """List all assigned non-final work for one staff member across dates."""
+        response = (
+            self.gateway.client.table("daily_tasks")
+            .select(
+                "*, clients(code), profiles!daily_tasks_assigned_to_fkey(full_name), "
+                "master_tasks(est_minutes)"
+            )
+            .eq("assigned_to", staff_id)
+            .in_("status", ["Assigned", "Claimed", "InProgress", "WaitingReview"])
+            .order("task_date_ad")
+            .order("task_code")
+            .limit(1000)
+            .execute()
+        )
+        rows: list[dict[str, Any]] = getattr(response, "data", None) or []
+        return [self._parse_daily_row(row) for row in rows]
+
+    def handover_tasks(
+        self,
+        staff_id: str,
+        replacements: dict[str, str],
+        reason: str,
+    ) -> list[DailyTaskDTO]:
+        """Reassign every eligible row through one row-locking RPC."""
+        response = self.gateway.client.rpc(
+            "handover_staff_daily_tasks",
+            {
+                "p_staff_id": staff_id,
+                "p_replacements": replacements,
+                "p_reason": reason,
+            },
+        ).execute()
+        data: Any = getattr(response, "data", None)
+        if not isinstance(data, list):
+            raise GateError("Unexpected leave handover response.")
+        return [self._parse_daily_row(row) for row in data if isinstance(row, dict)]
 
     def claim_task(self, task_id: str) -> DailyTaskDTO:
         """Atomically claim an Open daily task via claim_task RPC."""
@@ -207,6 +248,7 @@ class TaskRepository:
     def _parse_daily_row(row: dict[str, Any]) -> DailyTaskDTO:
         client_rel = row.get("clients")
         profile_rel = row.get("profiles")
+        master_rel = row.get("master_tasks")
         raw_date = row["task_date_ad"]
         parsed_date = date.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date
         return DailyTaskDTO(
@@ -230,6 +272,9 @@ class TaskRepository:
             due_at=row.get("due_at"),
             ticket_id=str(row["ticket_id"]) if row.get("ticket_id") else None,
             notes=row.get("notes"),
+            estimated_minutes=(
+                int(master_rel.get("est_minutes") or 30) if isinstance(master_rel, dict) else 30
+            ),
         )
 
     @staticmethod

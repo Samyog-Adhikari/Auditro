@@ -58,9 +58,21 @@ def test_daily_tasks_shared_owner_visibility_and_tabs(qtbot: QtBot) -> None:
             assigned_to_name="Sita",
             assignment_source="admin",
         ),
+        DailyTaskDTO(
+            id="t4",
+            task_code="DT-0004",
+            task_date_ad=date(2026, 12, 21),
+            task_date_bs="2083-09-06",
+            title="Sita in progress bill",
+            gate="bill",
+            status="InProgress",
+            assigned_to="u1",
+            assigned_to_name="Sita",
+            assignment_source="admin",
+        ),
     ]
     view.set_items(items)
-    assert view.table.rowCount() == 3
+    assert view.table.rowCount() == 4
     assert "Open (Unassigned)" in view.table.item(0, 5).text()  # type: ignore[union-attr]
     assert "Picked by: Ram" in view.table.item(1, 5).text()  # type: ignore[union-attr]
     assert "Assigned to: Sita" in view.table.item(2, 5).text()  # type: ignore[union-attr]
@@ -70,7 +82,12 @@ def test_daily_tasks_shared_owner_visibility_and_tabs(qtbot: QtBot) -> None:
     view.set_scope("others")
     assert view.table.rowCount() == 1
     view.set_scope("mine")
-    assert view.table.rowCount() == 1
+    assert view.table.rowCount() == 2
+    view.set_scope("all")
+    own_gate_actions = view.table.cellWidget(3, 7).findChildren(QPushButton)  # type: ignore[union-attr]
+    other_gate_actions = view.table.cellWidget(1, 7).findChildren(QPushButton)  # type: ignore[union-attr]
+    assert any(button.text() == "Check" for button in own_gate_actions)
+    assert all(button.text() != "Check" for button in other_gate_actions)
 
 
 def test_daily_task_comments_button_is_scoped_to_assignee_and_manager(qtbot: QtBot) -> None:
@@ -108,9 +125,9 @@ def test_daily_task_comments_button_is_scoped_to_assignee_and_manager(qtbot: QtB
     staff_view = DailyTasksView(service, sita)
     qtbot.addWidget(staff_view)
     staff_view.set_items(tasks)
-    mine_buttons = staff_view.table.cellWidget(0, 6).findChildren(QPushButton)  # type: ignore[union-attr]
-    theirs_buttons = staff_view.table.cellWidget(1, 6).findChildren(QPushButton)  # type: ignore[union-attr]
-    open_buttons = staff_view.table.cellWidget(2, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    mine_buttons = staff_view.table.cellWidget(0, 7).findChildren(QPushButton)  # type: ignore[union-attr]
+    theirs_buttons = staff_view.table.cellWidget(1, 7).findChildren(QPushButton)  # type: ignore[union-attr]
+    open_buttons = staff_view.table.cellWidget(2, 7).findChildren(QPushButton)  # type: ignore[union-attr]
     assert any(button.text() == "Comments" for button in mine_buttons)
     assert all(button.text() != "Comments" for button in theirs_buttons)
     assert all(button.text() != "Comments" for button in open_buttons)
@@ -118,7 +135,7 @@ def test_daily_task_comments_button_is_scoped_to_assignee_and_manager(qtbot: QtB
     manager_view = DailyTasksView(service, admin)
     qtbot.addWidget(manager_view)
     manager_view.set_items(tasks)
-    manager_buttons = manager_view.table.cellWidget(2, 6).findChildren(QPushButton)  # type: ignore[union-attr]
+    manager_buttons = manager_view.table.cellWidget(2, 7).findChildren(QPushButton)  # type: ignore[union-attr]
     assert any(button.text() == "Comments" for button in manager_buttons)
 
 

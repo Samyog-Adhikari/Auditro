@@ -1,19 +1,24 @@
 """PySide6 Daily Task Board with exclusive self-picking and shared owner visibility."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
-from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtCore import QDate, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
+    QComboBox,
     QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -22,8 +27,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
+from auditro.data.dtos import (
+    DailyTaskDTO,
+    MasterTaskDTO,
+    TaskTimeEntryDTO,
+    TaskTimeSummaryDTO,
+    UserProfileDTO,
+)
 from auditro.services.task_service import TaskService
+from auditro.services.task_time_service import TaskTimeService
 from auditro.ui.views.task_comments_dialog import TaskCommentsDialog
 from auditro.ui.workers import run_in_background
 from auditro.utils.dates_bs import ad_to_bs, ktm_today_ad_and_bs
@@ -41,20 +53,29 @@ class DailyTasksView(QWidget):
     """Shared Daily Task Board where everyone sees ownership and picks Open tasks atomically."""
 
     open_in_checker = Signal(object)
+    notification_requested = Signal(str, str, str)
 
     def __init__(
         self,
         task_service: TaskService,
         actor: UserProfileDTO,
+        task_time_service: TaskTimeService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.task_service = task_service
         self.actor = actor
+        self.task_time_service = task_time_service
         self._all_items: list[DailyTaskDTO] = []
+        self._has_loaded_items = False
+        self._time_summaries: dict[str, TaskTimeSummaryDTO] = {}
         self._staff: list[UserProfileDTO] | None = None
         self._scope = "all"
         self._metric_values: dict[str, QLabel] = {}
+        self._time_tick = QTimer(self)
+        self._time_tick.setInterval(1000)
+        self._time_tick.timeout.connect(self._update_time_cells)
+        self._time_tick.start()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -87,6 +108,11 @@ class DailyTasksView(QWidget):
         self.add_one_off_btn.setProperty("secondary", True)
         self.add_one_off_btn.clicked.connect(self._add_one_off_task)
         header.addWidget(self.add_one_off_btn)
+
+        self.leave_handover_btn = QPushButton("Leave Handover")
+        self.leave_handover_btn.setProperty("secondary", True)
+        self.leave_handover_btn.clicked.connect(self._start_leave_handover)
+        header.addWidget(self.leave_handover_btn)
 
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setProperty("secondary", True)
@@ -154,9 +180,18 @@ class DailyTasksView(QWidget):
         layout.addWidget(self.empty_state, 1)
         self.empty_state.hide()
 
-        self.table = QTableWidget(0, 7)
+        self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
-            ["Code", "Task", "Client", "Gate", "Priority", "Owner (Shared Visibility)", "Action"]
+            [
+                "Code",
+                "Task",
+                "Client",
+                "Gate",
+                "Priority",
+                "Owner (Shared Visibility)",
+                "Time / Estimate",
+                "Action",
+            ]
         )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -178,6 +213,7 @@ class DailyTasksView(QWidget):
         can_manage = self.actor.role in {"admin", "manager"}
         self.generate_btn.setVisible(can_manage)
         self.add_one_off_btn.setVisible(can_manage)
+        self.leave_handover_btn.setVisible(self.actor.role == "admin")
         self._can_manage = can_manage
 
     def selected_date(self) -> date:
@@ -192,10 +228,58 @@ class DailyTasksView(QWidget):
             self.tab_buttons[scope].setChecked(True)
         self._render_table()
 
+    def open_task(self, task_id: str) -> None:
+        """Select a task surfaced by a tray notification."""
+        for row, task in enumerate(self._filtered_items()):
+            if task.id == task_id:
+                self.table.selectRow(row)
+                return
+
     def set_items(self, items: list[DailyTaskDTO]) -> None:
         """Populate daily tasks directly (used by async refresh and tests)."""
+        previous = {task.id: task for task in self._all_items}
+        if self._has_loaded_items:
+            for task in items:
+                old = previous.get(task.id)
+                if (
+                    task.assigned_to == self.actor.id
+                    and old is not None
+                    and old.assigned_to != self.actor.id
+                ):
+                    self.notification_requested.emit(
+                        "daily_tasks",
+                        task.id,
+                        f"Task assigned: {task.task_code}",
+                    )
         self._all_items = list(items)
+        self._has_loaded_items = True
         self._render_table()
+        self._refresh_time_summaries()
+
+    def _refresh_time_summaries(self) -> None:
+        if self.task_time_service is None:
+            self._time_summaries = {}
+            return
+
+        def _on_ok(value: object) -> None:
+            if isinstance(value, list):
+                self._time_summaries = {
+                    item.daily_task_id: item
+                    for item in value
+                    if isinstance(item, TaskTimeSummaryDTO)
+                }
+                self._render_table()
+
+        def _on_error(_code: str, message: str) -> None:
+            self.status_label.setText(f"Task time could not be loaded: {message}")
+
+        run_in_background(
+            self.task_time_service.list_summaries,
+            self.actor,
+            self._all_items,
+            on_success=_on_ok,
+            on_error=_on_error,
+        )
 
     def _filtered_items(self) -> list[DailyTaskDTO]:
         if self._scope == "open":
@@ -296,6 +380,15 @@ class DailyTasksView(QWidget):
                 owner_color = "#28815A" if task.assigned_to is None else "#52637B"
                 owner_item.setForeground(QColor(owner_color))
 
+            time_summary = self._time_summaries.get(task.id)
+            elapsed_seconds = self._elapsed_seconds(time_summary)
+            elapsed_minutes = elapsed_seconds // 60
+            estimate = task.estimated_minutes
+            actual_text = str(elapsed_minutes) if self.task_time_service is not None else "n/a"
+            time_text = f"{actual_text} / {estimate} min"
+            time_item = QTableWidgetItem(time_text)
+            self.table.setItem(r, 6, time_item)
+
             action_wrap = QWidget()
             action_layout = QHBoxLayout(action_wrap)
             action_layout.setContentsMargins(4, 0, 4, 0)
@@ -311,7 +404,11 @@ class DailyTasksView(QWidget):
                     lambda _c=False, t=task: self._transition(t, "InProgress")
                 )
                 action_layout.addWidget(start_btn)
-            elif task.assigned_to == self.actor.id and task.status == "InProgress":
+            elif (
+                task.assigned_to == self.actor.id
+                and task.status == "InProgress"
+                and task.gate == "general"
+            ):
                 done_btn = QPushButton("Mark Done")
                 done_btn.clicked.connect(lambda _c=False, t=task: self._transition(t, "Done"))
                 action_layout.addWidget(done_btn)
@@ -323,11 +420,35 @@ class DailyTasksView(QWidget):
                 assign_btn.clicked.connect(lambda _c=False, t=task: self._assign_task(t))
                 action_layout.addWidget(assign_btn)
 
-            if task.gate != "general":
+            if (
+                task.gate != "general"
+                and task.assigned_to == self.actor.id
+                and task.status == "InProgress"
+            ):
                 check_btn = QPushButton("Check")
                 check_btn.setProperty("secondary", True)
                 check_btn.clicked.connect(lambda _c=False, t=task: self.open_in_checker.emit(t))
                 action_layout.addWidget(check_btn)
+
+            if self.task_time_service is not None and task.assigned_to == self.actor.id:
+                active_entry = time_summary.active_entry if time_summary else None
+                if active_entry is None:
+                    timer_btn = QPushButton("Start Timer")
+                    timer_btn.clicked.connect(lambda _c=False, t=task: self._start_timer(t))
+                    action_layout.addWidget(timer_btn)
+                elif active_entry.user_id == self.actor.id:
+                    label = "Pause Timer" if active_entry.status == "running" else "Resume Timer"
+                    timer_btn = QPushButton(label)
+                    timer_btn.clicked.connect(
+                        lambda _c=False, t=task, e=active_entry: self._toggle_timer(t, e)
+                    )
+                    action_layout.addWidget(timer_btn)
+                    stop_btn = QPushButton("Stop Timer")
+                    stop_btn.setProperty("secondary", True)
+                    stop_btn.clicked.connect(
+                        lambda _c=False, t=task, e=active_entry: self._stop_timer(t, e)
+                    )
+                    action_layout.addWidget(stop_btn)
 
             if task.assigned_to == self.actor.id or self.actor.role in {"admin", "manager"}:
                 comments_btn = QPushButton("Comments")
@@ -346,11 +467,74 @@ class DailyTasksView(QWidget):
                 action_layout.addWidget(rel_btn)
 
             action_layout.addStretch(1)
-            self.table.setCellWidget(r, 6, action_wrap)
+            self.table.setCellWidget(r, 7, action_wrap)
 
         self.status_label.setText(
             f"Showing {len(items)} of {len(self._all_items)} task(s) · "
             "Shared ownership updates with the team."
+        )
+
+    def _start_timer(self, task: DailyTaskDTO) -> None:
+        if self.task_time_service is None:
+            return
+        run_in_background(
+            self.task_time_service.start,
+            self.actor,
+            task,
+            on_success=lambda _entry: self._refresh_time_summaries(),
+            on_error=self._show_warning,
+        )
+
+    def _elapsed_seconds(self, summary: TaskTimeSummaryDTO | None) -> int:
+        if summary is None:
+            return 0
+        elapsed = summary.elapsed_seconds
+        entry = summary.active_entry
+        if entry is not None and entry.status == "running" and entry.started_at is not None:
+            started_at = entry.started_at
+            if started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=UTC)
+            elapsed += max(0, int((datetime.now(UTC) - started_at.astimezone(UTC)).total_seconds()))
+        return elapsed
+
+    def _update_time_cells(self) -> None:
+        if self.task_time_service is None:
+            return
+        for row, task in enumerate(self._filtered_items()):
+            item = self.table.item(row, 6)
+            if item is None:
+                continue
+            summary = self._time_summaries.get(task.id)
+            minutes = self._elapsed_seconds(summary) // 60
+            item.setText(f"{minutes} / {task.estimated_minutes} min")
+
+    def _toggle_timer(self, task: DailyTaskDTO, entry: TaskTimeEntryDTO) -> None:
+        if self.task_time_service is None:
+            return
+        action = (
+            self.task_time_service.pause
+            if entry.status == "running"
+            else self.task_time_service.resume
+        )
+        run_in_background(
+            action,
+            self.actor,
+            task,
+            entry,
+            on_success=lambda _entry: self._refresh_time_summaries(),
+            on_error=self._show_warning,
+        )
+
+    def _stop_timer(self, task: DailyTaskDTO, entry: TaskTimeEntryDTO) -> None:
+        if self.task_time_service is None:
+            return
+        run_in_background(
+            self.task_time_service.stop,
+            self.actor,
+            task,
+            entry,
+            on_success=lambda _entry: self._refresh_time_summaries(),
+            on_error=self._show_warning,
         )
 
     def _on_date_changed(self) -> None:
@@ -456,11 +640,21 @@ class DailyTasksView(QWidget):
         )
 
     def _transition(self, task: DailyTaskDTO, to_status: str) -> None:
+        note = ""
+        if to_status == "Done":
+            note, accepted = QInputDialog.getText(
+                self,
+                "Complete Task",
+                "Completion note:",
+            )
+            if not accepted or not note.strip():
+                return
         run_in_background(
             self.task_service.transition_status,
             self.actor,
             task,
             to_status,
+            note.strip(),
             on_success=lambda _t: self.refresh(),
             on_error=self._show_warning,
         )
@@ -561,4 +755,116 @@ class DailyTasksView(QWidget):
             reason.strip(),
             on_success=lambda _task: self.refresh(),
             on_error=self._show_warning,
+        )
+
+    def _start_leave_handover(self) -> None:
+        run_in_background(
+            self.task_service.list_staff,
+            on_success=self._choose_handover_staff,
+            on_error=self._show_warning,
+        )
+
+    def _choose_handover_staff(self, staff: list[UserProfileDTO]) -> None:
+        if len(staff) < 2:
+            QMessageBox.information(self, "Not Enough Staff", "Handover needs two active staff.")
+            return
+        labels = [f"{member.full_name} · {member.email}" for member in staff]
+        selected, accepted = QInputDialog.getItem(
+            self,
+            "Leave Handover",
+            "Select the absent staff member:",
+            labels,
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        absent = staff[labels.index(selected)]
+        replacements = [member for member in staff if member.id != absent.id]
+        run_in_background(
+            self.task_service.list_handover_candidates,
+            self.actor,
+            absent.id,
+            on_success=lambda tasks: self._show_handover_dialog(absent, tasks, replacements),
+            on_error=self._show_warning,
+        )
+
+    def _show_handover_dialog(
+        self,
+        absent: UserProfileDTO,
+        tasks: list[DailyTaskDTO],
+        replacements: list[UserProfileDTO],
+    ) -> None:
+        if not tasks:
+            QMessageBox.information(
+                self, "No Open Assignments", f"{absent.full_name} has no active tasks to hand over."
+            )
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Leave Handover — {absent.full_name}")
+        dialog.resize(880, 560)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel(
+            "Review every active assignment across dates. Each task must have a replacement owner."
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        table = QTableWidget(len(tasks), 4, dialog)
+        table.setHorizontalHeaderLabels(["Date (BS)", "Task", "Client", "Replacement Owner"])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for row, task in enumerate(tasks):
+            table.setItem(row, 0, QTableWidgetItem(task.task_date_bs))
+            table.setItem(row, 1, QTableWidgetItem(f"{task.task_code} — {task.title}"))
+            table.setItem(row, 2, QTableWidgetItem(task.client_code or "Firm"))
+            combo = QComboBox(table)
+            for member in replacements:
+                combo.addItem(f"{member.full_name} · {member.role.title()}", member.id)
+            table.setCellWidget(row, 3, combo)
+        layout.addWidget(table, 1)
+        reason_input = QLineEdit()
+        reason_input.setPlaceholderText("Required reason for the atomic handover")
+        form = QFormLayout()
+        form.addRow("Handover reason", reason_input)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel
+        )
+        apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
+        apply_button.setText("Reassign All Tasks")
+        apply_button.clicked.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        reason = reason_input.text().strip()
+        if len(reason) < 8:
+            QMessageBox.warning(self, "Reason Required", "Enter a clear handover reason.")
+            return
+        assignment_map: dict[str, str] = {}
+        for row, task in enumerate(tasks):
+            owner_combo = table.cellWidget(row, 3)
+            if not isinstance(owner_combo, QComboBox):
+                QMessageBox.warning(self, "Handover Incomplete", "Choose an owner for every task.")
+                return
+            assignment_map[task.id] = str(owner_combo.currentData())
+        self.leave_handover_btn.setEnabled(False)
+
+        def _on_ok(updated: list[DailyTaskDTO]) -> None:
+            self.leave_handover_btn.setEnabled(True)
+            self.status_label.setText(f"Handover complete: {len(updated)} task(s) reassigned.")
+            self.refresh()
+
+        def _on_error(code: str, message: str) -> None:
+            self.leave_handover_btn.setEnabled(True)
+            self._show_warning(code, message)
+
+        run_in_background(
+            self.task_service.handover_tasks,
+            self.actor,
+            absent.id,
+            assignment_map,
+            reason,
+            on_success=_on_ok,
+            on_error=_on_error,
         )

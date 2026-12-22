@@ -1,6 +1,8 @@
 """PySide6 Master Task List management view (Admin / Manager CRUD, Senior read)."""
 from __future__ import annotations
 
+from typing import TypedDict, cast
+
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -26,6 +28,18 @@ from auditro.data.dtos import ClientDTO, MasterTaskDTO, UserProfileDTO
 from auditro.services.client_service import ClientService
 from auditro.services.task_service import TaskService
 from auditro.ui.workers import run_in_background
+
+
+class _MasterTaskFormValues(TypedDict):
+    title: str
+    description: str
+    client_id: str | None
+    gate: str
+    priority: str
+    recurrence: str
+    due_rule: dict[str, object]
+    default_assignee_id: str | None
+    est_minutes: int
 
 
 class _MasterTaskDialog(QDialog):
@@ -174,7 +188,7 @@ class _MasterTaskDialog(QDialog):
                 label.setVisible(visible)
         self.schedule_widget.setVisible(recurrence in {"weekly", "monthly", "quarterly", "annual"})
 
-    def values(self) -> dict[str, object]:
+    def values(self) -> _MasterTaskFormValues:
         """Return the validated fields shared by create and update operations."""
         recurrence = self.recurrence_combo.currentText()
         due_rule: dict[str, object] = {}
@@ -195,12 +209,12 @@ class _MasterTaskDialog(QDialog):
         return {
             "title": self.title_input.text().strip(),
             "description": self.desc_input.toPlainText().strip(),
-            "client_id": self.client_combo.currentData(),
+            "client_id": cast(str | None, self.client_combo.currentData()),
             "gate": self.gate_combo.currentText(),
             "priority": self.priority_combo.currentText(),
             "recurrence": recurrence,
             "due_rule": due_rule,
-            "default_assignee_id": self.assignee_combo.currentData(),
+            "default_assignee_id": cast(str | None, self.assignee_combo.currentData()),
             "est_minutes": self.est_spin.value(),
         }
 
@@ -432,7 +446,9 @@ class MasterTasksView(QWidget):
             )
         else:
             run_in_background(
-                lambda: self.task_service.update_master_task(self.actor, task.id, values),
+                lambda: self.task_service.update_master_task(
+                    self.actor, task.id, dict(values)
+                ),
                 on_success=_on_saved,
                 on_error=_on_error,
             )
