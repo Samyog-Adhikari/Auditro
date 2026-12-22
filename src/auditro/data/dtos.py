@@ -31,6 +31,18 @@ class UserProfileDTO(BaseModel, frozen=True):
     is_active: bool = True
 
 
+class ClientMemberDTO(BaseModel, frozen=True):
+    """Staff member's client file access as shown in Admin controls."""
+
+    client_id: str
+    user_id: str
+    can_view_files: bool = True
+    full_name: str = ""
+    email: str = ""
+    role: UserRole = "junior"
+    is_active: bool = True
+
+
 class ActivityItemDTO(BaseModel, frozen=True):
     """Single immutable audit/activity log record for Admin Activity Monitor."""
 
@@ -86,6 +98,7 @@ class DailyTaskDTO(BaseModel, frozen=True):
     due_at: datetime | None = None
     ticket_id: str | None = None
     notes: str | None = None
+    estimated_minutes: int = 30
 
 
 class TaskCommentDTO(BaseModel, frozen=True):
@@ -97,6 +110,79 @@ class TaskCommentDTO(BaseModel, frozen=True):
     author_name: str = "Staff member"
     body: str
     created_at: datetime
+
+
+class TaskTimeEntryDTO(BaseModel, frozen=True):
+    """One server-timestamped task timer session."""
+
+    id: str
+    daily_task_id: str
+    user_id: str
+    status: Literal["running", "paused", "stopped"]
+    started_at: datetime | None = None
+    stopped_at: datetime | None = None
+    elapsed_seconds: int = 0
+    created_at: datetime | None = None
+
+
+class TaskTimeSummaryDTO(BaseModel, frozen=True):
+    """Logged time and current session state for a Daily Task."""
+
+    daily_task_id: str
+    elapsed_seconds: int = 0
+    active_entry: TaskTimeEntryDTO | None = None
+
+
+class ComplianceDeadlineDTO(BaseModel, frozen=True):
+    """One manually configured client obligation and its current due state."""
+
+    id: str
+    client_id: str
+    client_code: str = ""
+    client_name: str = ""
+    obligation: Literal["VAT", "TDS", "Payroll"]
+    period_bs: str
+    due_date_bs: str
+    due_date_ad: date
+    status: Literal["pending", "done", "waived"] = "pending"
+    due_state: Literal["done", "due soon", "due", "overdue", "waived"] = "due"
+    owner_id: str | None = None
+    owner_name: str = ""
+    source_note: str = ""
+    completion_reason: str = ""
+    daily_task_id: str | None = None
+    ticket_id: str | None = None
+    created_at: datetime | None = None
+
+
+class DocumentRequestDTO(BaseModel, frozen=True):
+    """One requested client document and its lifecycle state."""
+
+    id: str
+    client_id: str
+    client_code: str = ""
+    client_name: str = ""
+    document_kind: str
+    period_bs: str = ""
+    due_date_bs: str | None = None
+    due_date_ad: date | None = None
+    owner_id: str | None = None
+    owner_name: str = ""
+    status: Literal["waiting", "received", "waived", "cancelled"] = "waiting"
+    reminder_draft: str = ""
+    daily_task_id: str | None = None
+    ticket_id: str | None = None
+    created_at: datetime | None = None
+
+
+class SearchResultDTO(BaseModel, frozen=True):
+    """One RLS-scoped global search result and its destination screen."""
+
+    kind: Literal["client", "ticket", "invoice", "PAN"]
+    title: str
+    subtitle: str
+    target_view: Literal["clients", "tickets"]
+    target_id: str
 
 
 class ClientDTO(BaseModel, frozen=True):
@@ -285,6 +371,18 @@ class RoundDTO(BaseModel, frozen=True):
     created_at: datetime | None = None
 
 
+class TicketApprovalStepDTO(BaseModel, frozen=True):
+    """One persisted approval requirement for a ticket round."""
+
+    step_no: int
+    required_role: str
+    status: str = "pending"
+    approved_by: str | None = None
+    approved_by_name: str = ""
+    approved_at: datetime | None = None
+    comment: str | None = None
+
+
 class TicketDetailDTO(BaseModel, frozen=True):
     """Full ticket view payload."""
 
@@ -292,8 +390,11 @@ class TicketDetailDTO(BaseModel, frozen=True):
     rounds: list[RoundDTO] = Field(default_factory=list)
     findings: list[FindingDTO] = Field(default_factory=list)
     outputs: list[dict[str, object]] = Field(default_factory=list)
-    approvals: list[dict[str, object]] = Field(default_factory=list)
+    approvals: list[TicketApprovalStepDTO] = Field(default_factory=list)
     ocr_edits: list[dict[str, object]] = Field(default_factory=list)
+    source_document: TicketSourceDocumentDTO | None = None
+    extracted_fields: list[ExtractedFieldDTO] = Field(default_factory=list)
+    submission_data: dict[str, object] | None = None
 
 
 class RuleSetSummaryDTO(BaseModel, frozen=True):
@@ -305,6 +406,69 @@ class RuleSetSummaryDTO(BaseModel, frozen=True):
     status: Literal["draft", "approved", "retired"] = "draft"
     effective_from_bs: str = ""
     rule_count: int = 0
+
+
+class OcrWordDTO(BaseModel, frozen=True):
+    """OCR word with source-page coordinates and confidence."""
+
+    text: str
+    bbox: list[float]
+    confidence: float
+    page_no: int = 1
+
+
+class OcrPageDTO(BaseModel, frozen=True):
+    """OCR evidence for one normalized source page."""
+
+    page_no: int
+    width: int
+    height: int
+    native_text: str = ""
+    ocr_text: str = ""
+    mean_confidence: float = 0.0
+    words: list[OcrWordDTO] = Field(default_factory=list)
+    image_bytes: bytes | None = Field(default=None, exclude=True, repr=False)
+
+
+class ExtractedFieldDTO(BaseModel, frozen=True):
+    """Stored OCR/template field and its verification state."""
+
+    id: str = ""
+    field: str
+    value_ocr: str = ""
+    value_final: str = ""
+    page_no: int = 1
+    bbox: list[float] | None = None
+    confidence: float = 1.0
+    status: str = "unverified"
+    method: str = "template"
+    verified_by: str | None = None
+    verified_at: datetime | None = None
+
+
+class TicketSourceDocumentDTO(BaseModel, frozen=True):
+    """Private source-file metadata linked to a ticket round."""
+
+    id: str
+    round_id: str
+    filename: str
+    mime: str
+    size_bytes: int
+    sha256: str
+    pages: int = 1
+    capture_type: str = "other"
+    storage_path: str = Field(exclude=True, repr=False)
+    drive_file_id: str | None = None
+    drive_revision_id: str | None = None
+    drive_md5: str | None = None
+
+
+class TicketSourceContentDTO(BaseModel, frozen=True):
+    """Private source bytes and OCR page imagery loaded on reviewer request."""
+
+    document: TicketSourceDocumentDTO
+    source_bytes: bytes = Field(exclude=True, repr=False)
+    ocr_pages: list[OcrPageDTO] = Field(default_factory=list)
 
 
 class CheckFileResultDTO(BaseModel, frozen=True):
@@ -322,6 +486,10 @@ class CheckFileResultDTO(BaseModel, frozen=True):
     infos: int
     findings: list[FindingDTO] = Field(default_factory=list)
     submission_data: dict[str, object] | None = None
+    needs_verification: bool = False
+    unrouted: bool = False
+    ocr_pages: list[OcrPageDTO] = Field(default_factory=list)
+    page_count: int = 1
 
 
 class WaiverDTO(BaseModel, frozen=True):
@@ -343,8 +511,33 @@ class ReportSummaryDTO(BaseModel, frozen=True):
 
     total_tasks: int = 0
     completed_tasks: int = 0
+    overdue_tasks: int = 0
+    idle_tasks: int = 0
     total_tickets: int = 0
     first_pass_rate: float = 0.0
     avg_rounds: float = 1.0
+    average_current_state_days: list[tuple[str, float]] = Field(default_factory=list)
+    average_state_duration_days: list[tuple[str, float]] = Field(default_factory=list)
+    estimated_minutes: int = 0
+    logged_minutes: float = 0.0
+    time_variance_minutes: float = 0.0
+    scope_date_from: date | None = None
+    scope_date_to: date | None = None
+    scope_client_id: str | None = None
+    scope_staff_id: str | None = None
     top_failed_rules: list[tuple[str, int]] = Field(default_factory=list)
     staff_completion: list[tuple[str, int, int]] = Field(default_factory=list)
+
+
+class ReportFilterOptionDTO(BaseModel, frozen=True):
+    """Safe, typed choice for a report client or staff filter."""
+
+    id: str
+    label: str
+
+
+class ReportFilterOptionsDTO(BaseModel, frozen=True):
+    """RLS-visible choices for report scope controls."""
+
+    clients: list[ReportFilterOptionDTO] = Field(default_factory=list)
+    staff: list[ReportFilterOptionDTO] = Field(default_factory=list)
