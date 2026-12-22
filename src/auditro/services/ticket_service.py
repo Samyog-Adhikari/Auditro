@@ -32,7 +32,7 @@ from auditro.rules.models import (
     HistoryContext,
     ServiceCatalogItem,
 )
-from auditro.utils.dates_bs import ad_to_bs, format_ktm
+from auditro.utils.dates_bs import ad_to_bs, format_ktm, ktm_today_ad_and_bs
 from auditro.utils.hashing import sha256_file
 
 
@@ -200,12 +200,12 @@ class TicketService:
         """Persist a local check result as a Supabase ticket + round 1."""
         if self.repo is None:
             raise GateError("Supabase repository is not configured.")
-        status = "ReadyForApproval" if result.passed else "Failed"
+        _today_ad, today_bs = ktm_today_ad_and_bs()
         return self.repo.create_ticket_with_round(
             client_id=client_id,
             gate=result.gate,
             submitted_by=actor.id,
-            status=status,
+            task_date_bs=today_bs,
             rule_set_version=result.rule_set_version,
             passed=result.passed,
             blockers=result.blockers,
@@ -222,9 +222,11 @@ class TicketService:
                     "wiki_ref": f.wiki_ref,
                     "status_vs_previous": f.status_vs_previous,
                     "evidence_confidence": f.evidence_confidence,
+                    "references": f.references,
                 }
                 for f in result.findings
             ],
+            submission_data=result.submission_data,
         )
 
     def list_tickets(

@@ -314,7 +314,7 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 ## 5. Current Status & Remaining Work
 
 - **Delivered in the plan:** M0–M10 are marked complete above, covering the desktop foundation, service layers, gate checks, task workflows, and seven additional gates.
-- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6 complete task management, Unrouted routing, and guarded ticket review actions. M12-T7 must connect OCR intake data to ticket review before the verification screen can be completed; M12-T9 will enforce multi-step approval escalation.
+- **Current work:** M11-T1 standardizes the desktop experience. M12-T1 through M12-T6 and M12-T9 complete task management, ticket routing, guarded review actions, and atomic check submission. M12-T7 must connect OCR intake data to ticket review; M12-T8 completes Realtime/reporting; M12-T10 enforces multi-step approval escalation.
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
@@ -416,7 +416,15 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
   - **Done When:** Task ownership and staff activity update across clients without manual refresh, and exported reports match their on-screen scope.
   - **Commit:** `feat(workspace): finish realtime task and activity updates`
 
-- [ ] **M12-T9: Enforce Multi-step Approval Matrix and Escalation**
+- [x] **M12-T9: Persist Check Results as Atomic Ticket Submissions**
+  - **Owner:** Core / Services + Core / DB
+  - **Depends On:** `M4-T1`, `M4-T2`, `M12-T5`
+  - **Files:** `src/auditro/data/repositories/ticket_repo.py`, `src/auditro/services/ticket_service.py`, `supabase/migrations/0008_atomic_ticket_submission.sql`
+  - **Details:** Allocate the ticket number with its required BS year and save the ticket, round, serialized bill submission, findings, and activity event in one RPC using the schema's actual keys.
+  - **Done When:** Submit Ticket creates a complete ticket with a readable round and findings, or saves nothing when validation fails. Live RPC behavior remains under `M11-T2`.
+  - **Commit:** `feat(tickets): persist check results atomically`
+
+- [ ] **M12-T10: Enforce Multi-step Approval Matrix and Escalation**
   - **Owner:** Core / Services + Core / DB + Desktop UI
   - **Depends On:** `M6-T1`, `M12-T6`, `M12-T7`
   - **Files:** `rules/approval_matrix.yaml`, `src/auditro/services/approval_service.py`, `src/auditro/data/{dtos.py,repositories/**}`, `src/auditro/ui/views/tickets_view.py`, `supabase/migrations/**`

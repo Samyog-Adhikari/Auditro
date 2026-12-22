@@ -56,7 +56,10 @@ class TicketRepository:
             .execute()
         )
         r_rows: list[dict[str, Any]] = getattr(r_res, "data", None) or []
-        rounds = [RoundDTO.model_validate(r) for r in r_rows]
+        rounds = [
+            RoundDTO.model_validate({**row, "passed": row.get("result") == "passed"})
+            for row in r_rows
+        ]
 
         target_round = round_no or ticket.current_round
         selected_round = next((item for item in rounds if item.round_no == target_round), None)
@@ -79,7 +82,7 @@ class TicketRepository:
         client_id: str,
         gate: str,
         submitted_by: str,
-        status: str,
+        task_date_bs: str,
         rule_set_version: str,
         passed: bool,
         blockers: int,
@@ -87,51 +90,31 @@ class TicketRepository:
         minors: int,
         infos: int,
         findings: list[dict[str, Any]],
+        submission_data: dict[str, object] | None,
     ) -> TicketSummaryDTO:
-        """Allocate next ticket_no via RPC and insert ticket + round 1 + findings."""
-        seq_res = self.gateway.client.rpc("next_ticket_no", {}).execute()
-        ticket_no = str(getattr(seq_res, "data", "") or "")
-        if not ticket_no:
-            raise GateError("Failed to allocate ticket number.")
-
-        t_res = (
-            self.gateway.client.table("tickets")
-            .insert(
-                {
-                    "ticket_no": ticket_no,
-                    "client_id": client_id,
-                    "gate": gate,
-                    "status": status,
-                    "current_round": 1,
-                    "submitter_id": submitted_by,
-                }
-            )
-            .execute()
-        )
-        t_rows: list[dict[str, Any]] = getattr(t_res, "data", None) or []
-        if not t_rows:
-            raise GateError("Failed to create ticket.")
-        ticket = self._parse_ticket(t_rows[0])
-
-        self.gateway.client.table("rounds").insert(
+        """Atomically create the ticket, round, submission, findings, and audit event."""
+        res = self.gateway.client.rpc(
+            "submit_check_result",
             {
-                "ticket_id": ticket.id,
-                "round_no": 1,
-                "submitted_by": submitted_by,
-                "rule_set_version": rule_set_version,
-                "passed": passed,
-                "blockers": blockers,
-                "majors": majors,
-                "minors": minors,
-                "infos": infos,
-            }
+                "p_client_id": client_id,
+                "p_submitted_by": submitted_by,
+                "p_gate": gate,
+                "p_date_bs": task_date_bs,
+                "p_rule_set_version": rule_set_version,
+                "p_passed": passed,
+                "p_blockers": blockers,
+                "p_majors": majors,
+                "p_minors": minors,
+                "p_infos": infos,
+                "p_findings": findings,
+                "p_submission_data": submission_data,
+            },
         ).execute()
-
-        if findings:
-            payloads = [{**f, "ticket_id": ticket.id, "round_no": 1} for f in findings]
-            self.gateway.client.table("findings").insert(payloads).execute()
-
-        return ticket
+        data: Any = getattr(res, "data", None)
+        row = data[0] if isinstance(data, list) and data else data
+        if not isinstance(row, dict):
+            raise GateError("Unexpected submit_check_result response.")
+        return self._parse_ticket(row)
 
     def route_unrouted(self, ticket_id: str, client_id: str, gate: str) -> TicketSummaryDTO:
         """Route an Unrouted ticket through the access-checked Supabase RPC."""
