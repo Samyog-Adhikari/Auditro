@@ -626,11 +626,11 @@ class CheckFileView(QWidget):
             self.table.setItem(row, 4, QTableWidgetItem(f.fix_hint or ""))
         self.export_btn.setEnabled(True)
         self.verify_btn.setEnabled(res.needs_verification and self._selected_path is not None)
+        self.submit_btn.setText("Submit for Routing" if res.unrouted else "Submit Ticket")
         self.submit_btn.setEnabled(
             self.ticket_service.repo is not None
             and self.actor is not None
             and not res.needs_verification
-            and not res.unrouted
         )
 
     def _verify_extracted_fields(self) -> None:

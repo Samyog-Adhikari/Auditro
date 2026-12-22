@@ -372,6 +372,7 @@ class TicketRepository:
         page_count: int,
         ocr_pages: list[OcrPageDTO],
         needs_verification: bool = False,
+        unrouted: bool = False,
         drive_metadata: DriveFileMetadataDTO | None = None,
         ticket_id: str | None = None,
         daily_task_id: str | None = None,
@@ -450,12 +451,18 @@ class TicketRepository:
                     "p_extracted_fields": _field_payload(submission_data),
                 }
             rpc_params["p_ticket_id"] = ticket_id
-            response = self.gateway.client.rpc(
-                "submit_task_linked_check_result"
+            rpc_name = (
+                "submit_unrouted_check_result_with_source"
+                if unrouted
+                else "submit_task_linked_check_result"
                 if daily_task_id is not None
-                else "submit_check_result_with_source",
-                {**rpc_params, **({"p_daily_task_id": daily_task_id} if daily_task_id else {})},
-            ).execute()
+                else "submit_check_result_with_source"
+            )
+            if unrouted:
+                rpc_params["p_daily_task_id"] = daily_task_id
+            elif daily_task_id is not None:
+                rpc_params["p_daily_task_id"] = daily_task_id
+            response = self.gateway.client.rpc(rpc_name, rpc_params).execute()
         except GateError:
             _remove_uploaded(storage, uploaded_paths)
             raise

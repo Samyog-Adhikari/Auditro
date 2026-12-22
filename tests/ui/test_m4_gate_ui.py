@@ -95,6 +95,36 @@ def test_check_file_view_prepares_corrected_ticket_round(qtbot: QtBot) -> None:
     assert not view.submit_btn.isEnabled()
 
 
+def test_check_file_view_allows_persisting_ambiguous_file_for_routing(qtbot: QtBot) -> None:
+    view = CheckFileView(
+        TicketService(repo=MagicMock(), rules_dir=RULES_DIR),
+        actor=_actor(),
+        initial_clients=[_client()],
+    )
+    qtbot.addWidget(view)
+    view._selected_path = TEMPLATE_XLSX
+
+    view._apply_result(
+        CheckFileResultDTO(
+            file_path=str(TEMPLATE_XLSX),
+            file_sha256="a" * 64,
+            gate="bill",
+            client_code="ABC",
+            rule_set_version="1.0.0",
+            passed=False,
+            blockers=0,
+            majors=1,
+            minors=0,
+            infos=0,
+            unrouted=True,
+        )
+    )
+
+    assert view.summary_label.text().startswith("UNROUTED")
+    assert view.submit_btn.text() == "Submit for Routing"
+    assert view.submit_btn.isEnabled()
+
+
 def test_check_file_view_keeps_daily_task_context_and_links_submission(qtbot: QtBot) -> None:
     service = TicketService(repo=MagicMock(), rules_dir=RULES_DIR)
     service.submit_local_check = MagicMock()  # type: ignore[method-assign]

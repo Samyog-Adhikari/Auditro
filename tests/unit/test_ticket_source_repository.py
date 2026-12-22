@@ -136,6 +136,50 @@ def test_ticket_source_and_ocr_pages_are_uploaded_and_linked_atomically(tmp_path
     assert field["value_final"] == "INV-1"
 
 
+def test_unrouted_ticket_submission_keeps_source_and_uses_routing_rpc(tmp_path: Path) -> None:
+    source_path = tmp_path / "unclear.pdf"
+    source_path.write_bytes(b"unclear source contents")
+    client = _Client()
+    client.response = _Response(
+        {
+            "id": "ticket-unrouted",
+            "ticket_no": "QG-2083-0002",
+            "client_id": "client-1",
+            "gate": "bill",
+            "status": "Unrouted",
+            "current_round": 1,
+            "submitter_id": "staff-1",
+        }
+    )
+    gateway = MagicMock()
+    gateway.client = client
+    repo = TicketRepository(gateway)
+
+    saved = repo.create_ticket_with_evidence(
+        client_id="client-1",
+        gate="bill",
+        submitted_by="staff-1",
+        task_date_bs="2083-09-07",
+        rule_set_version="1.0.0",
+        passed=False,
+        blockers=0,
+        majors=1,
+        minors=0,
+        infos=0,
+        findings=[{"rule_id": "DOC-UNROUTED", "severity": "major", "message": "Review"}],
+        submission_data={"header": {}, "lines": []},
+        source_path=source_path,
+        page_count=1,
+        ocr_pages=[],
+        unrouted=True,
+    )
+
+    assert saved.status == "Unrouted"
+    assert client.rpc_name == "submit_unrouted_check_result_with_source"
+    assert client.rpc_params["p_daily_task_id"] is None
+    assert client.rpc_params["p_source_document"]["storage_path"] in client.storage.bucket.objects
+
+
 def test_failed_ticket_rpc_removes_orphan_source_upload(tmp_path: Path) -> None:
     source_path = tmp_path / "bill.xlsx"
     source_path.write_bytes(b"source")

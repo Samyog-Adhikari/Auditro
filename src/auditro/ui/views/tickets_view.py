@@ -185,9 +185,7 @@ class TicketsView(QWidget):
         self.route_bar = QHBoxLayout()
         self.route_label = QLabel("Route to client and gate:")
         self.route_gate_combo = QComboBox()
-        self.route_gate_combo.addItems(
-            ["bill", "vat", "tds", "ledger", "bank", "payroll", "itr", "mail"]
-        )
+        self.route_gate_combo.addItem("bill")
         self.route_client_combo = QComboBox()
         self.route_client_combo.setMinimumWidth(180)
         self.route_client_combo.addItem("Choose client...", None)
@@ -340,7 +338,7 @@ class TicketsView(QWidget):
         self.verify_fields_btn.setEnabled(False)
         self.approve_btn.setEnabled(False)
         self.approval_path_label.setText("Approval path: Loading ticket details…")
-        may_resubmit = ticket.status not in {"Approved", "Released", "Cancelled"}
+        may_resubmit = ticket.status not in {"Unrouted", "Approved", "Released", "Cancelled"}
         may_resubmit = may_resubmit and bool(ticket.client_id)
         may_resubmit = may_resubmit and (
             ticket.submitted_by == self.actor.id

@@ -397,6 +397,7 @@ class TicketService:
             page_count=result.page_count,
             ocr_pages=result.ocr_pages,
             needs_verification=result.needs_verification,
+            unrouted=result.unrouted,
             drive_metadata=drive_metadata,
             ticket_id=ticket_id,
             daily_task_id=daily_task_id,
@@ -570,7 +571,7 @@ class TicketService:
             raise GateError("Supabase repository is not configured.")
         if not actor.is_active:
             raise AccessDeniedError("Inactive users cannot route tickets.")
-        if gate not in {"bill", "vat", "tds", "ledger", "bank", "payroll", "itr", "mail"}:
+        if gate != "bill":
             raise GateError(f"Unsupported ticket gate: {gate}.")
         ctx = TicketTransitionContext(
             actor_role=actor.role,
