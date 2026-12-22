@@ -131,6 +131,16 @@ class TaskService:
             raise AccessDeniedError("Only Admin or Manager can generate Daily Tasks.")
         return self.repo.generate_daily_tasks(date_ad, ad_to_bs(date_ad))
 
+    def create_daily_task_from_master(
+        self, actor: UserProfileDTO, master_task_id: str, date_ad: date
+    ) -> DailyTaskDTO:
+        """Add a non-recurring Master Task to a selected day's open work pool."""
+        if actor.role not in {"admin", "manager"}:
+            raise AccessDeniedError("Only Admin or Manager can add one-off Daily Tasks.")
+        return self.repo.create_daily_task_from_master(
+            master_task_id, date_ad, ad_to_bs(date_ad)
+        )
+
     def list_daily_tasks(
         self,
         date_ad: date,

@@ -70,6 +70,24 @@ class TaskRepository:
         data = getattr(res, "data", 0)
         return int(data or 0)
 
+    def create_daily_task_from_master(
+        self, master_task_id: str, date_ad: date, date_bs: str
+    ) -> DailyTaskDTO:
+        """Create or return the date-specific task for a non-recurring template."""
+        res = self.gateway.client.rpc(
+            "create_daily_task_from_master",
+            {
+                "p_master_task_id": master_task_id,
+                "p_date_ad": date_ad.isoformat(),
+                "p_date_bs": date_bs,
+            },
+        ).execute()
+        data: Any = getattr(res, "data", None)
+        row = data[0] if isinstance(data, list) and data else data
+        if not isinstance(row, dict):
+            raise GateError("Unexpected create_daily_task_from_master response.")
+        return self._parse_daily_row(row)
+
     def list_daily_tasks(self, date_ad: date) -> list[DailyTaskDTO]:
         """Fetch all daily tasks for a date with owner and client names visible to all staff."""
         res = (

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from auditro.data.dtos import DailyTaskDTO, UserProfileDTO
+from auditro.data.dtos import DailyTaskDTO, MasterTaskDTO, UserProfileDTO
 from auditro.services.task_service import TaskService
 from auditro.ui.workers import run_in_background
 from auditro.utils.dates_bs import ad_to_bs, ktm_today_ad_and_bs
@@ -81,6 +81,11 @@ class DailyTasksView(QWidget):
         self.generate_btn = QPushButton("Generate Today's Tasks")
         self.generate_btn.clicked.connect(self._generate_today)
         header.addWidget(self.generate_btn)
+
+        self.add_one_off_btn = QPushButton("Add One-off Task")
+        self.add_one_off_btn.setProperty("secondary", True)
+        self.add_one_off_btn.clicked.connect(self._add_one_off_task)
+        header.addWidget(self.add_one_off_btn)
 
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setProperty("secondary", True)
@@ -171,6 +176,7 @@ class DailyTasksView(QWidget):
         """Show manager-only actions to Admin and Manager roles."""
         can_manage = self.actor.role in {"admin", "manager"}
         self.generate_btn.setVisible(can_manage)
+        self.add_one_off_btn.setVisible(can_manage)
         self._can_manage = can_manage
 
     def selected_date(self) -> date:
@@ -380,6 +386,54 @@ class DailyTasksView(QWidget):
             on_success=_on_ok,
             on_error=self._show_warning,
         )
+
+    def _add_one_off_task(self) -> None:
+        """Let a manager add a non-recurring catalogue item to the selected date."""
+        run_in_background(
+            self.task_service.list_master_tasks,
+            active_only=True,
+            on_success=self._show_one_off_task_picker,
+            on_error=self._show_warning,
+        )
+
+    def _show_one_off_task_picker(self, templates: list[MasterTaskDTO]) -> None:
+        one_off_tasks = [task for task in templates if task.recurrence == "none"]
+        if not one_off_tasks:
+            QMessageBox.information(
+                self,
+                "No one-off Master Tasks",
+                "Add an active Master Task with recurrence set to None before scheduling it here.",
+            )
+            return
+
+        labels = [
+            f"{task.code} · {task.title} · {task.client_code or 'Firm-wide'}"
+            for task in one_off_tasks
+        ]
+        selected, accepted = QInputDialog.getItem(
+            self,
+            "Add One-off Task",
+            f"Choose catalogue work for {self.selected_date().isoformat()}:",
+            labels,
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        master_task = one_off_tasks[labels.index(selected)]
+
+        run_in_background(
+            self.task_service.create_daily_task_from_master,
+            self.actor,
+            master_task.id,
+            self.selected_date(),
+            on_success=lambda task: self._on_one_off_task_added(task),
+            on_error=self._show_warning,
+        )
+
+    def _on_one_off_task_added(self, task: DailyTaskDTO) -> None:
+        self.status_label.setText(f"{task.task_code} is on the selected day's task board.")
+        self.refresh()
 
     def _claim_task(self, task_id: str) -> None:
         def _on_err(code: str, msg: str) -> None:
