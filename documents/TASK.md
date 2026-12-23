@@ -320,6 +320,18 @@ Whether Core/Backend tasks are built in ChatGPT and UI tasks in Antigravity (or 
 - **Waiting for owner input:** M11-T2 needs the Supabase project configuration and credentials before live Auth, RLS, migration, and Realtime behavior can be checked. No live project access has been attempted.
 - **Release readiness remains:** M11-T3 covers a clean Windows install and the staff pilot. These operational steps require the live project and firm sign-off for any tax parameters marked `CONFIRM`.
 
+### Pause checkpoint — 2026-12-23
+
+Pause implementation here until the dedicated integration environment and firm-owned decisions below are available. The open task count remains **30**: 29 top-level IDs plus the M13-T1A PDF/A subtask. Several open IDs have local implementations; they remain open until their live acceptance criteria are verified.
+
+- **Verified local state:** The full suite completed with 186 passed and 5 skipped. Ruff, strict mypy, and Bandit passed. An isolated PyInstaller onedir bundle built successfully and its executable remained active through a 5-second startup smoke check. The five skips are live intake and task-comment RPC checks that require the owner test project.
+- **Latest feature state:** M13-T3 has local Drive revision checks, client-folder GateOutput uploads, partial-upload retry handling, and migration `0028_drive_access_audit_rpc.sql`. Migration `0028` has not been applied to a Supabase project, and Drive/OAuth/RLS behavior has not been live-tested.
+- **Resume with owner environment:** Apply migrations in order through `0028` to a dedicated Supabase test project; configure the desktop with the project URL and anon key; provide test staff roles/tokens and a test client; then run the integration suite. Keep any service-role key in a secure local credential store and out of Git and the staff executable.
+- **Resume with external integrations:** Configure a test Google OAuth client and client-scoped Drive fixtures, then configure a dedicated company test mailbox and n8n credentials to validate the email and threaded-reply path. Install/locate Tesseract and Inno Setup before clean-installer checks.
+- **Firm decisions still required:** Approve the remaining gate rules and tax parameters, BS compliance dates and holiday policy, and the PDF/A converter, redistribution terms, and conformance validator. Do not enable affected production checks or reminders until those sources and choices are approved.
+
+No live Supabase, Drive, Gmail, n8n, installer, or pilot behavior is claimed as verified at this checkpoint.
+
 ## 6. Desktop UX & Release Readiness (`M11`)
 
 ### Milestone 11 — Desktop UX & Release Readiness (`M11`)
