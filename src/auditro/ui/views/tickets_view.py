@@ -36,6 +36,7 @@ from auditro.data.dtos import (
 from auditro.services.ai_advisor import AdvisoryRequest, AdvisoryResponse, AIAdvisorService
 from auditro.services.approval_service import ApprovalService
 from auditro.services.client_service import ClientService
+from auditro.services.drive_service import DriveService
 from auditro.services.ticket_service import TicketService
 from auditro.ui.views.verify_view import VerificationItem, VerifyView
 from auditro.ui.workers import run_in_background
@@ -55,12 +56,15 @@ class TicketsView(QWidget):
         approval_service: ApprovalService | None = None,
         ai_advisor: AIAdvisorService | None = None,
         parent: QWidget | None = None,
+        *,
+        drive_service: DriveService | None = None,
     ) -> None:
         super().__init__(parent)
         self.ticket_service = ticket_service
         self.client_service = client_service
         self.approval_service = approval_service
         self.ai_advisor = ai_advisor or AIAdvisorService()
+        self.drive_service = drive_service
         self.actor = actor
         self._tickets: list[TicketSummaryDTO] = []
         self._pending_ticket_id: str | None = None
@@ -126,6 +130,10 @@ class TicketsView(QWidget):
         self.approval_path_label.setObjectName("WorkspaceHint")
         self.approval_path_label.setWordWrap(True)
         detail_lay.addWidget(self.approval_path_label)
+        self.drive_revision_label = QLabel("Drive source revision: —")
+        self.drive_revision_label.setObjectName("WorkspaceHint")
+        self.drive_revision_label.setWordWrap(True)
+        detail_lay.addWidget(self.drive_revision_label)
         self.ai_status_label = QLabel(
             "AI Advisory is optional and disabled until enabled in Settings."
         )
@@ -150,6 +158,12 @@ class TicketsView(QWidget):
         self.resubmit_btn.setEnabled(False)
         self.resubmit_btn.clicked.connect(self._request_resubmission)
         actions.addWidget(self.resubmit_btn)
+
+        self.drive_revision_btn = QPushButton("Check Drive Revision")
+        self.drive_revision_btn.setProperty("secondary", True)
+        self.drive_revision_btn.setEnabled(False)
+        self.drive_revision_btn.clicked.connect(self._check_drive_revision)
+        actions.addWidget(self.drive_revision_btn)
 
         is_senior = actor.role in {"senior", "manager", "partner", "admin"}
         self.approve_btn = QPushButton("Approve")
@@ -240,6 +254,7 @@ class TicketsView(QWidget):
             self.route_btn.setEnabled(
                 self._selected is not None and self._selected.status == "Unrouted" and bool(clients)
             )
+            self._update_drive_revision_available()
 
         def _on_error(_code: str, message: str) -> None:
             self.detail_header.setText(f"Could not load route clients: {message}")
@@ -327,6 +342,8 @@ class TicketsView(QWidget):
             self.release_btn.setEnabled(False)
             self.route_container.hide()
             self.route_btn.setEnabled(False)
+            self.drive_revision_btn.setEnabled(False)
+            self.drive_revision_label.setText("Drive source revision: —")
             return
         idx = rows[0].row()
         if not (0 <= idx < len(self._tickets)):
@@ -352,6 +369,8 @@ class TicketsView(QWidget):
         self.return_btn.setEnabled(ticket.status == "ReadyForApproval")
         self.release_btn.setEnabled(ticket.status == "Approved")
         self.route_container.setVisible(ticket.status == "Unrouted")
+        self.drive_revision_btn.setEnabled(False)
+        self.drive_revision_label.setText("Drive source revision: Loading ticket details…")
         client_index = self.route_client_combo.findData(ticket.client_id)
         self.route_client_combo.setCurrentIndex(client_index if client_index >= 0 else 0)
         self.route_btn.setEnabled(ticket.status == "Unrouted" and bool(self._clients))
@@ -360,6 +379,17 @@ class TicketsView(QWidget):
             if isinstance(detail, TicketDetailDTO):
                 self._selected_detail = detail
                 self.ai_advisory_btn.setEnabled(bool(detail.findings))
+                source = detail.source_document
+                if source is not None and source.drive_file_id:
+                    pinned_revision = source.drive_revision_id or "not recorded"
+                    self.drive_revision_label.setText(
+                        f"Drive source revision pinned for round {ticket.current_round}: "
+                        f"{pinned_revision}. Check the current file before review."
+                    )
+                    self._update_drive_revision_available()
+                else:
+                    self.drive_revision_label.setText("Drive source revision: not applicable.")
+                    self.drive_revision_btn.setEnabled(False)
                 self.verify_fields_btn.setEnabled(
                     detail.source_document is not None and bool(detail.extracted_fields)
                 )
@@ -414,6 +444,119 @@ class TicketsView(QWidget):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def _update_drive_revision_available(self) -> None:
+        ticket = self._selected
+        detail = self._selected_detail
+        document = detail.source_document if detail is not None else None
+        client = next(
+            (item for item in self._clients if ticket is not None and item.id == ticket.client_id),
+            None,
+        )
+        available = (
+            self.drive_service is not None
+            and ticket is not None
+            and document is not None
+            and bool(document.drive_file_id)
+            and client is not None
+            and bool(client.drive_folder_id)
+            and self.actor is not None
+            and self.drive_service.is_linked(self.actor.email)
+        )
+        self.drive_revision_btn.setEnabled(available)
+
+    def _check_drive_revision(self) -> None:
+        ticket = self._selected
+        detail = self._selected_detail
+        drive_service = self.drive_service
+        document = detail.source_document if detail is not None else None
+        client = next(
+            (item for item in self._clients if ticket is not None and item.id == ticket.client_id),
+            None,
+        )
+        if (
+            ticket is None
+            or document is None
+            or not document.drive_file_id
+            or client is None
+            or not client.drive_folder_id
+            or drive_service is None
+        ):
+            return
+
+        file_id = document.drive_file_id
+        self.drive_revision_btn.setEnabled(False)
+        self.drive_revision_label.setText("Checking client-folder access and current revision…")
+
+        def _work() -> tuple[bool, str | None, str | None, bool, str]:
+            link = f"https://drive.google.com/file/d/{file_id}/view"
+            try:
+                current = drive_service.resolve_client_file(
+                    drive_link=link,
+                    client_folder_id=client.drive_folder_id,
+                    user_email=self.actor.email,
+                )
+            except GateError as exc:
+                access_result = "denied" if exc.code.startswith("DRIVE_ACCESS") or (
+                    exc.code == "DRIVE_WRONG_CLIENT"
+                ) else "unavailable"
+                audited = self.ticket_service.log_drive_access_event(
+                    file_id=file_id,
+                    action="revision_check",
+                    result=access_result,
+                    client_id=client.id,
+                    ticket_id=ticket.id,
+                )
+                return False, document.drive_revision_id, None, audited, exc.message
+
+            changed = (
+                not document.drive_revision_id
+                or current.revision_id != document.drive_revision_id
+                or (
+                    document.drive_md5 is not None
+                    and current.md5_checksum != document.drive_md5
+                )
+            )
+            audited = self.ticket_service.log_drive_access_event(
+                file_id=file_id,
+                action="revision_check",
+                result="changed" if changed else "allowed",
+                client_id=client.id,
+                ticket_id=ticket.id,
+            )
+            return changed, document.drive_revision_id, current.revision_id, audited, ""
+
+        def _on_ok(value: object) -> None:
+            if self._selected is None or self._selected.id != ticket.id:
+                return
+            self._update_drive_revision_available()
+            if not isinstance(value, tuple) or len(value) != 5:
+                self.drive_revision_label.setText("Drive source revision could not be checked.")
+                return
+            changed, pinned, current, audited, error = value
+            if error:
+                self.drive_revision_label.setText(
+                    f"Could not confirm the saved Drive source: {error}. "
+                    + ("Access attempt logged." if audited else "Audit event could not be synced.")
+                )
+            elif changed:
+                self.drive_revision_label.setText(
+                    f"Warning: Drive source changed since round {ticket.current_round} "
+                    f"(saved {pinned or 'unknown'}, current {current or 'unknown'}). "
+                    "Run the gate again before approving this work. "
+                    + ("Change logged." if audited else "Audit event could not be synced.")
+                )
+            else:
+                self.drive_revision_label.setText(
+                    f"Drive source matches the saved revision {current}. "
+                    + ("Check logged." if audited else "Audit event could not be synced.")
+                )
+
+        def _on_error(_code: str, message: str) -> None:
+            self._update_drive_revision_available()
+            self.drive_revision_label.setText(f"Drive revision check failed: {message}")
+
+        run_in_background(_work, on_success=_on_ok, on_error=_on_error)
 
     def _request_resubmission(self) -> None:
         ticket = self._selected

@@ -99,6 +99,9 @@ class CheckFileView(QWidget):
         self._clients: list[ClientDTO] = list(initial_clients or [])
         self._selected_path: Path | None = None
         self._last_result: CheckFileResultDTO | None = None
+        self._last_exported_outputs: dict[str, Path] = {}
+        self._uploaded_output_ids: list[str] = []
+        self._uploaded_output_names: set[str] = set()
         self._drive_result: DriveGateCheckResult | None = None
         self._resubmission_ticket_id: str | None = None
         self._resubmission_client_id: str | None = None
@@ -162,6 +165,12 @@ class CheckFileView(QWidget):
         self.export_btn.setEnabled(False)
         self.export_btn.clicked.connect(self._export_outputs)
         controls.addWidget(self.export_btn)
+
+        self.upload_outputs_btn = QPushButton("Upload GateOutput")
+        self.upload_outputs_btn.setProperty("secondary", True)
+        self.upload_outputs_btn.setEnabled(False)
+        self.upload_outputs_btn.clicked.connect(self._upload_outputs_to_drive)
+        controls.addWidget(self.upload_outputs_btn)
 
         self.submit_btn = QPushButton("Submit Ticket")
         self.submit_btn.setEnabled(False)
@@ -272,6 +281,7 @@ class CheckFileView(QWidget):
         self._check_generation += 1
         self._selected_path = path
         self._last_result = None
+        self._clear_exported_outputs()
         self.verify_btn.setEnabled(False)
         self.export_btn.setEnabled(False)
         self.submit_btn.setEnabled(False)
@@ -282,6 +292,7 @@ class CheckFileView(QWidget):
         self._daily_task_id = None
         self._daily_task_client_id = None
         self._daily_task_ticket_id = None
+        self._clear_exported_outputs()
         self._resubmission_ticket_id = ticket_id
         self._resubmission_client_id = client_id
         self._clear_drive_result()
@@ -312,6 +323,7 @@ class CheckFileView(QWidget):
         self._daily_task_id = task.id
         self._daily_task_client_id = task.client_id
         self._daily_task_ticket_id = task.ticket_id
+        self._clear_exported_outputs()
         self._clear_drive_result()
         client_index = self._client_index(task.client_id)
         if client_index >= 0:
@@ -409,9 +421,14 @@ class CheckFileView(QWidget):
             self.drop_zone.label.setText(f"Drive source: {value.metadata.name}")
             self._apply_result(value.result)
             revision = value.metadata.revision_id or "not provided"
+            audit_note = (
+                "Drive access logged."
+                if value.audit_recorded
+                else "Drive audit event could not be synced."
+            )
             self.summary_label.setText(
                 f"{self.summary_label.text()} | Drive revision: {revision} | "
-                "Source and OCR evidence will be stored with the ticket."
+                f"Source and OCR evidence will be stored with the ticket. {audit_note}"
             )
 
         def _on_error(_code: str, message: str) -> None:
@@ -750,6 +767,7 @@ class CheckFileView(QWidget):
             self._clear_drive_result()
             self._selected_path = None
             self.drop_zone.label.setText("Drop a file or paste a Drive link to begin.")
+        self._clear_exported_outputs()
         if self._last_result is None:
             return
         self._last_result = None
@@ -776,10 +794,137 @@ class CheckFileView(QWidget):
             out_dir,
             approver_name=approver,
         )
+        self._last_exported_outputs = outputs
+        self._uploaded_output_ids.clear()
+        self._uploaded_output_names.clear()
+        drive_available = (
+            self.drive_service is not None
+            and self.actor is not None
+            and self.drive_service.is_linked(self.actor.email)
+            and bool(getattr(self.client_combo.currentData(), "drive_folder_id", None))
+        )
+        self.upload_outputs_btn.setEnabled(drive_available and bool(outputs))
         self.summary_label.setText(
             f"Exported {', '.join(sorted(outputs.keys()))} to {out_dir}"
         )
         return outputs
+
+    def _clear_exported_outputs(self) -> None:
+        self._last_exported_outputs.clear()
+        self._uploaded_output_ids.clear()
+        self._uploaded_output_names.clear()
+        self.upload_outputs_btn.setEnabled(False)
+
+    def _upload_outputs_to_drive(self) -> None:
+        if not self._last_exported_outputs or self.drive_service is None or self.actor is None:
+            return
+        client = self.client_combo.currentData()
+        if not isinstance(client, ClientDTO) or not client.drive_folder_id:
+            QMessageBox.warning(
+                self,
+                "Drive Output Folder Required",
+                "Configure the selected client's Drive folder before uploading outputs.",
+            )
+            return
+        outputs = dict(self._last_exported_outputs)
+        drive_service = self.drive_service
+        user_email = self.actor.email
+        client_id = client.id
+        uploaded_names = set(self._uploaded_output_names)
+        self.upload_outputs_btn.setEnabled(False)
+        self.summary_label.setText("Preparing the client's private GateOutput folder…")
+
+        def _work() -> tuple[list[tuple[str, str, bool]], str | None]:
+            try:
+                folder_id = drive_service.get_or_create_gate_output_folder(
+                    user_email=user_email,
+                    parent_folder_id=client.drive_folder_id or "",
+                )
+            except GateError as exc:
+                return [], exc.message
+            except Exception as exc:
+                return [], f"Could not prepare GateOutput ({type(exc).__name__})."
+            uploaded: list[tuple[str, str, bool]] = []
+            for output_name, path in sorted(outputs.items()):
+                if output_name in uploaded_names:
+                    continue
+                try:
+                    drive_file_id = drive_service.upload_output(
+                        user_email=user_email,
+                        local_path=path,
+                        folder_id=folder_id,
+                    )
+                except GateError as exc:
+                    return uploaded, f"{output_name}: {exc.message}"
+                except Exception as exc:
+                    return uploaded, f"{output_name}: upload request failed ({type(exc).__name__})."
+                uploaded.append(
+                    (
+                        output_name,
+                        drive_file_id,
+                        self.ticket_service.log_drive_access_event(
+                            file_id=drive_file_id,
+                            action="upload",
+                            result="uploaded",
+                            client_id=client_id,
+                        ),
+                    )
+                )
+            return uploaded, None
+
+        def _on_ok(value: object) -> None:
+            current = self.client_combo.currentData()
+            if (
+                not isinstance(current, ClientDTO)
+                or current.id != client_id
+                or self._last_exported_outputs != outputs
+            ):
+                return
+            if isinstance(value, tuple) and len(value) == 2:
+                uploaded, error = value
+                if not isinstance(uploaded, list):
+                    uploaded = []
+                for item in uploaded:
+                    if not isinstance(item, tuple) or len(item) != 3:
+                        continue
+                    name, file_id, _audited = item
+                    self._uploaded_output_names.add(str(name))
+                    self._uploaded_output_ids.append(str(file_id))
+                labels = [
+                    str(item[0])
+                    for item in uploaded
+                    if isinstance(item, tuple) and len(item) == 3
+                ]
+                audit_complete = all(
+                    bool(item[2])
+                    for item in uploaded
+                    if isinstance(item, tuple) and len(item) == 3
+                )
+                audit_note = "Drive uploads were logged." if audit_complete else (
+                    "Some upload audit events could not be synced."
+                )
+                remaining = set(outputs) - self._uploaded_output_names
+                if error:
+                    self.summary_label.setText(
+                        f"Uploaded {', '.join(labels) or 'no files'}. {error}. "
+                        "Completed files will be skipped on retry."
+                    )
+                    self.upload_outputs_btn.setEnabled(bool(remaining))
+                else:
+                    self.summary_label.setText(
+                        f"Uploaded {', '.join(labels)} to the client's private GateOutput folder. "
+                        f"{audit_note}"
+                    )
+                    self.upload_outputs_btn.setEnabled(False)
+
+        def _on_error(_code: str, message: str) -> None:
+            if self._last_exported_outputs != outputs:
+                return
+            self.upload_outputs_btn.setEnabled(bool(self._last_exported_outputs))
+            self.summary_label.setText(f"GateOutput upload failed: {message}")
+            QMessageBox.warning(self, "GateOutput Upload Failed", message)
+
+        run_in_background(_work, on_success=_on_ok, on_error=_on_error)
 
     def _submit_ticket(self) -> None:
         if self._last_result is None or self.actor is None:

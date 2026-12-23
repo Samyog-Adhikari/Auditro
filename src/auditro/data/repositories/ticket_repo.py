@@ -458,9 +458,7 @@ class TicketRepository:
                 if daily_task_id is not None
                 else "submit_check_result_with_source"
             )
-            if unrouted:
-                rpc_params["p_daily_task_id"] = daily_task_id
-            elif daily_task_id is not None:
+            if unrouted or daily_task_id is not None:
                 rpc_params["p_daily_task_id"] = daily_task_id
             response = self.gateway.client.rpc(rpc_name, rpc_params).execute()
         except GateError:
@@ -631,6 +629,32 @@ class TicketRepository:
         if not isinstance(row, dict):
             raise GateError("Unexpected route_unrouted_ticket response.")
         return self._parse_ticket(row)
+
+    def log_drive_access_event(
+        self,
+        *,
+        file_id: str,
+        action: str,
+        result: str,
+        client_id: str | None = None,
+        ticket_id: str | None = None,
+    ) -> None:
+        """Append a safe Drive access event through the authenticated audit RPC."""
+        try:
+            self.gateway.client.rpc(
+                "log_drive_access_event",
+                {
+                    "p_file_id": file_id,
+                    "p_action": action,
+                    "p_result": result,
+                    "p_client_id": client_id,
+                    "p_ticket_id": ticket_id,
+                },
+            ).execute()
+        except Exception as exc:
+            raise GateError(
+                "The Drive access event could not be recorded.", code="DRIVE_AUDIT_FAILED"
+            ) from exc
 
     def transition_ticket(self, ticket_id: str, to_status: str, comment: str | None = None) -> None:
         """Execute atomic transition_ticket RPC."""

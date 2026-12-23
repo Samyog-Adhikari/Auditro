@@ -18,6 +18,7 @@ from auditro.data.dtos import (
     RoundDTO,
     TicketApprovalStepDTO,
     TicketDetailDTO,
+    TicketSourceDocumentDTO,
     TicketSummaryDTO,
     UserProfileDTO,
 )
@@ -251,6 +252,143 @@ def test_check_file_view_checks_drive_link_and_cleans_temp_source(qtbot: QtBot) 
     assert not drive_source.exists()
 
 
+def test_check_file_uploads_outputs_to_private_gate_output(qtbot: QtBot, tmp_path: Path) -> None:
+    client = _client().model_copy(update={"drive_folder_id": "folder-abc"})
+
+    class _Drive:
+        def __init__(self) -> None:
+            self.uploaded: list[tuple[str, str]] = []
+
+        def is_linked(self, _email: str) -> bool:
+            return True
+
+        def get_or_create_gate_output_folder(self, **kwargs: object) -> str:
+            assert kwargs["parent_folder_id"] == "folder-abc"
+            return "gate-output-folder"
+
+        def upload_output(self, **kwargs: object) -> str:
+            path = kwargs["local_path"]
+            folder_id = kwargs["folder_id"]
+            assert isinstance(path, Path) and path.is_file()
+            assert folder_id == "gate-output-folder"
+            drive_file_id = f"drive-output-{len(self.uploaded) + 1}"
+            self.uploaded.append((path.name, drive_file_id))
+            return drive_file_id
+
+    drive = _Drive()
+    service = TicketService(repo=MagicMock(), rules_dir=RULES_DIR)
+    view = CheckFileView(
+        service,
+        actor=_actor(),
+        initial_clients=[client],
+        drive_service=drive,  # type: ignore[arg-type]
+    )
+    qtbot.addWidget(view)
+    view._last_result = CheckFileResultDTO(
+        file_path=str(TEMPLATE_XLSX),
+        file_sha256="a" * 64,
+        gate="bill",
+        client_code="ABC",
+        rule_set_version="1.0.0",
+        passed=True,
+        blockers=0,
+        majors=0,
+        minors=0,
+        infos=0,
+    )
+
+    exported = view.export_outputs_to_dir(tmp_path)
+    assert view.upload_outputs_btn.isEnabled()
+    view.upload_outputs_btn.click()
+
+    qtbot.waitUntil(
+        lambda: "Uploaded" in view.summary_label.text()
+        or "upload failed" in view.summary_label.text().casefold(),
+        timeout=5000,
+    )
+    expected_labels = ", ".join(sorted(exported))
+    assert view.summary_label.text().startswith(f"Uploaded {expected_labels}"), (
+        view.summary_label.text()
+    )
+    assert {name for name, _drive_id in drive.uploaded} == {
+        path.name for path in exported.values()
+    }
+    assert len(view._uploaded_output_ids) == len(exported)
+    assert not view.upload_outputs_btn.isEnabled()
+
+
+def test_changing_client_clears_exported_drive_outputs(qtbot: QtBot, tmp_path: Path) -> None:
+    clients = [
+        _client().model_copy(update={"drive_folder_id": "folder-abc"}),
+        ClientDTO(
+            id="c2",
+            code="XYZ",
+            legal_name="XYZ Trading",
+            pan="502345678",
+            drive_folder_id="folder-xyz",
+        ),
+    ]
+
+    class _Drive:
+        def is_linked(self, _email: str) -> bool:
+            return True
+
+    view = CheckFileView(
+        TicketService(repo=MagicMock(), rules_dir=RULES_DIR),
+        actor=_actor(),
+        initial_clients=clients,
+        drive_service=_Drive(),  # type: ignore[arg-type]
+    )
+    qtbot.addWidget(view)
+    view._last_result = CheckFileResultDTO(
+        file_path=str(TEMPLATE_XLSX),
+        file_sha256="a" * 64,
+        gate="bill",
+        client_code="ABC",
+        rule_set_version="1.0.0",
+        passed=True,
+        blockers=0,
+        majors=0,
+        minors=0,
+        infos=0,
+    )
+    view.export_outputs_to_dir(tmp_path)
+    assert view.upload_outputs_btn.isEnabled()
+
+    view.client_combo.setCurrentIndex(1)
+
+    assert not view.upload_outputs_btn.isEnabled()
+    assert not view._last_exported_outputs
+
+
+def test_watch_folder_selects_one_stable_scan_and_ignores_hash_duplicate(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    watch_folder = tmp_path / "scanner"
+    watch_folder.mkdir()
+    view = CheckFileView(
+        TicketService(repo=None, rules_dir=RULES_DIR),
+        actor=_actor(),
+        initial_clients=[_client()],
+    )
+    qtbot.addWidget(view)
+    view.set_watch_folder(str(watch_folder))
+    first_scan = watch_folder / "scan-a.xlsx"
+    duplicate_scan = watch_folder / "scan-b.xlsx"
+    shutil.copyfile(TEMPLATE_XLSX, first_scan)
+    shutil.copyfile(TEMPLATE_XLSX, duplicate_scan)
+
+    view._scan_watch_folder()
+
+    qtbot.waitUntil(lambda: not view._watch_worker_running, timeout=5000)
+    assert view._selected_path in {first_scan, duplicate_scan}
+    assert len(view._watch_seen_hashes) == 1
+    assert len(view._watch_seen_paths) == 2
+    assert not view._watch_queue
+    assert not view.submit_btn.isEnabled()
+
+
 def test_tickets_view_loads_queue_and_detail(qtbot: QtBot) -> None:
     repo = MagicMock()
     ticket = TicketSummaryDTO(
@@ -291,6 +429,80 @@ def test_tickets_view_loads_queue_and_detail(qtbot: QtBot) -> None:
     view.queue_table.selectRow(0)
     qtbot.waitUntil(lambda: view.findings_table.rowCount() == 1, timeout=5000)
     assert view.approve_btn.isEnabled()
+
+
+def test_ticket_review_warns_when_drive_source_revision_changed(qtbot: QtBot) -> None:
+    client = _client().model_copy(update={"drive_folder_id": "folder-abc"})
+    ticket = TicketSummaryDTO(
+        id="t-drive",
+        ticket_no="GATE-2083-00004",
+        client_id=client.id,
+        client_code=client.code,
+        gate="bill",
+        status="ReadyForApproval",
+        current_round=2,
+        submitted_by="u-junior",
+        submitted_by_name="Ram Junior",
+    )
+    source = TicketSourceDocumentDTO(
+        id="doc-1",
+        round_id="round-2",
+        filename="invoice.xlsx",
+        mime=XLSX_MIME,
+        size_bytes=100,
+        sha256="a" * 64,
+        storage_path="hidden",
+        drive_file_id="drive-file-1",
+        drive_revision_id="revision-old",
+        drive_md5="old-md5",
+    )
+    repo = MagicMock()
+    repo.get_ticket_detail.return_value = TicketDetailDTO(
+        ticket=ticket,
+        source_document=source,
+    )
+
+    class _Drive:
+        def is_linked(self, _email: str) -> bool:
+            return True
+
+        def resolve_client_file(self, **_kwargs: object) -> DriveFileMetadataDTO:
+            return DriveFileMetadataDTO(
+                id="drive-file-1",
+                name="invoice.xlsx",
+                mime_type=XLSX_MIME,
+                revision_id="revision-new",
+                md5_checksum="new-md5",
+                size_bytes=100,
+                can_download=True,
+            )
+
+    client_repo = MagicMock()
+    client_repo.list_clients.return_value = [client]
+    service = TicketService(repo=repo, rules_dir=RULES_DIR)
+    view = TicketsView(
+        service,
+        _actor(),
+        client_service=ClientService(client_repo),
+        drive_service=_Drive(),  # type: ignore[arg-type]
+    )
+    qtbot.addWidget(view)
+    view._populate_queue([ticket])
+    view.queue_table.selectRow(0)
+    qtbot.waitUntil(lambda: view.drive_revision_btn.isEnabled(), timeout=3000)
+
+    view.drive_revision_btn.click()
+
+    qtbot.waitUntil(lambda: "Warning: Drive source changed" in view.drive_revision_label.text())
+    assert "revision-old" in view.drive_revision_label.text()
+    assert "revision-new" in view.drive_revision_label.text()
+    repo.log_drive_access_event.assert_called_once_with(
+        file_id="drive-file-1",
+        action="revision_check",
+        result="changed",
+        client_id="c1",
+        ticket_id="t-drive",
+    )
 
 
 def test_clients_view_loads_clients_and_services(qtbot: QtBot) -> None:

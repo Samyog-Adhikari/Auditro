@@ -552,6 +552,30 @@ class TicketService:
             return []
         return self.repo.list_tickets(status=status, gate=gate)
 
+    def log_drive_access_event(
+        self,
+        *,
+        file_id: str,
+        action: str,
+        result: str,
+        client_id: str | None = None,
+        ticket_id: str | None = None,
+    ) -> bool:
+        """Record Drive telemetry when the authenticated Supabase session is available."""
+        if self.repo is None:
+            return False
+        try:
+            self.repo.log_drive_access_event(
+                file_id=file_id,
+                action=action,
+                result=result,
+                client_id=client_id,
+                ticket_id=ticket_id,
+            )
+        except GateError:
+            return False
+        return True
+
     def get_ticket_detail(self, ticket_id: str, round_no: int | None = None) -> TicketDetailDTO:
         """Fetch full ticket detail."""
         if self.repo is None:

@@ -373,7 +373,90 @@ class DriveService:
             if resp.status_code >= 400:
                 raise GateError(f"Drive upload failed ({resp.status_code}).", code="DRIVE_ERROR")
             data: dict[str, Any] = resp.json()
-            return str(data.get("id") or "")
+            drive_file_id = data.get("id")
+            if not isinstance(drive_file_id, str) or not FILE_ID_PATTERN.fullmatch(drive_file_id):
+                raise GateError("Drive returned an invalid uploaded file ID.", code="DRIVE_ERROR")
+            return drive_file_id
+        finally:
+            if client is None:
+                http.close()
+
+    def get_or_create_gate_output_folder(
+        self,
+        *,
+        user_email: str,
+        parent_folder_id: str,
+        client: httpx.Client | None = None,
+    ) -> str:
+        """Find or create the private `GateOutput` child folder under one client folder."""
+        if not FILE_ID_PATTERN.fullmatch(parent_folder_id):
+            raise GateError("The client Drive folder ID is invalid.", code="DRIVE_FOLDER_INVALID")
+        token = self._require_access_token(user_email)
+        http = client or httpx.Client(timeout=20.0)
+        headers = {"Authorization": f"Bearer {token}"}
+        query = (
+            f"'{parent_folder_id}' in parents and name = 'GateOutput' and "
+            f"mimeType = '{DRIVE_FOLDER_MIME}' and trashed = false"
+        )
+        try:
+            response = http.get(
+                DRIVE_FILES_URL,
+                params={
+                    "q": query,
+                    "spaces": "drive",
+                    "supportsAllDrives": "true",
+                    "includeItemsFromAllDrives": "true",
+                    "fields": "files(id,name,mimeType,parents)",
+                },
+                headers=headers,
+            )
+            if response.status_code == 401:
+                raise AccessDeniedError("Drive authorization expired; please re-link the account.")
+            if response.status_code in {403, 404}:
+                raise AccessDeniedError("The client Drive folder is unavailable.")
+            if response.status_code >= 400:
+                raise GateError(
+                    f"GateOutput folder lookup failed ({response.status_code}).",
+                    code="DRIVE_ERROR",
+                )
+            data: dict[str, Any] = response.json()
+            rows = data.get("files")
+            if isinstance(rows, list):
+                for row in rows:
+                    if (
+                        isinstance(row, dict)
+                        and row.get("name") == "GateOutput"
+                        and row.get("mimeType") == DRIVE_FOLDER_MIME
+                        and parent_folder_id in (row.get("parents") or [])
+                        and isinstance(row.get("id"), str)
+                    ):
+                        return str(row["id"])
+
+            created = http.post(
+                DRIVE_FILES_URL,
+                params={"supportsAllDrives": "true", "fields": "id"},
+                headers=headers,
+                json={
+                    "name": "GateOutput",
+                    "mimeType": DRIVE_FOLDER_MIME,
+                    "parents": [parent_folder_id],
+                },
+            )
+            if created.status_code == 401:
+                raise AccessDeniedError("Drive authorization expired; please re-link the account.")
+            if created.status_code in {403, 404}:
+                raise AccessDeniedError("Auditro cannot create a folder in this client Drive.")
+            if created.status_code >= 400:
+                raise GateError(
+                    f"GateOutput folder creation failed ({created.status_code}).",
+                    code="DRIVE_ERROR",
+                )
+            folder_id = created.json().get("id")
+            if not isinstance(folder_id, str) or not FILE_ID_PATTERN.fullmatch(folder_id):
+                raise GateError(
+                    "Drive returned an invalid GateOutput folder ID.", code="DRIVE_ERROR"
+                )
+            return folder_id
         finally:
             if client is None:
                 http.close()

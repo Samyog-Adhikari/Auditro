@@ -95,6 +95,76 @@ def test_drive_oauth_download_upload_and_unlink(tmp_path: Path) -> None:
             )
 
 
+def test_gate_output_folder_reuses_only_child_folder_of_selected_client() -> None:
+    requested: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url.params.get("q") or ""))
+        return httpx.Response(
+            200,
+            json={
+                "files": [
+                    {
+                        "id": "other-client-output",
+                        "name": "GateOutput",
+                        "mimeType": "application/vnd.google-apps.folder",
+                        "parents": ["other-client-folder"],
+                    },
+                    {
+                        "id": "client-output",
+                        "name": "GateOutput",
+                        "mimeType": "application/vnd.google-apps.folder",
+                        "parents": ["client-folder"],
+                    },
+                ]
+            },
+        )
+
+    svc = DriveService(client_id="cid-1")
+    with (
+        patch.object(svc, "_require_access_token", return_value="token"),
+        httpx.Client(transport=httpx.MockTransport(_handler)) as http,
+    ):
+        folder_id = svc.get_or_create_gate_output_folder(
+            user_email="staff@firm.example",
+            parent_folder_id="client-folder",
+            client=http,
+        )
+
+    assert folder_id == "client-output"
+    assert requested and "'client-folder' in parents" in requested[0]
+
+
+def test_gate_output_folder_creates_private_child_when_missing() -> None:
+    created: list[dict[str, object]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"files": []})
+        created.append(json.loads(request.content))
+        return httpx.Response(200, json={"id": "new-output-folder"})
+
+    svc = DriveService(client_id="cid-1")
+    with (
+        patch.object(svc, "_require_access_token", return_value="token"),
+        httpx.Client(transport=httpx.MockTransport(_handler)) as http,
+    ):
+        folder_id = svc.get_or_create_gate_output_folder(
+            user_email="staff@firm.example",
+            parent_folder_id="client-folder",
+            client=http,
+        )
+
+    assert folder_id == "new-output-folder"
+    assert created == [
+        {
+            "name": "GateOutput",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": ["client-folder"],
+        }
+    ]
+
+
 @pytest.mark.parametrize(
     ("link", "expected_file_id"),
     [

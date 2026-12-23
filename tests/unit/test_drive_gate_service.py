@@ -68,6 +68,9 @@ def test_drive_gate_checks_selected_client_file_with_shared_ticket_service(
     )
 
     class _TicketService:
+        def __init__(self) -> None:
+            self.drive_events: list[dict[str, str | None]] = []
+
         def load_history_context(self, **kwargs: Any) -> HistoryContext:
             assert kwargs["client_id"] == "client-1"
             return HistoryContext(used_invoice_numbers=["INV-OLD"])
@@ -79,6 +82,26 @@ def test_drive_gate_checks_selected_client_file_with_shared_ticket_service(
             assert kwargs["history"].used_invoice_numbers == ["INV-OLD"]
             return result
 
+        def log_drive_access_event(
+            self,
+            *,
+            file_id: str,
+            action: str,
+            result: str,
+            client_id: str | None = None,
+            ticket_id: str | None = None,
+        ) -> bool:
+            self.drive_events.append(
+                {
+                    "file_id": file_id,
+                    "action": action,
+                    "result": result,
+                    "client_id": client_id,
+                    "ticket_id": ticket_id,
+                }
+            )
+            return True
+
     client = ClientDTO(
         id="client-1",
         code="ABC",
@@ -86,7 +109,8 @@ def test_drive_gate_checks_selected_client_file_with_shared_ticket_service(
         pan="601234567",
         drive_folder_id="client-folder-1",
     )
-    checked = DriveGateService(drive, _TicketService()).check_link(  # type: ignore[arg-type]
+    ticket_service = _TicketService()
+    checked = DriveGateService(drive, ticket_service).check_link(  # type: ignore[arg-type]
         "https://drive.google.com/file/d/drive-file-1/view",
         client=client,
         user_email="staff@firm.example",
@@ -96,6 +120,12 @@ def test_drive_gate_checks_selected_client_file_with_shared_ticket_service(
         assert checked.metadata.revision_id == "rev-12"
         assert checked.source_path.is_file()
         assert drive.resolved_client_folder == "client-folder-1"
+        assert checked.audit_recorded
+        assert [event["action"] for event in ticket_service.drive_events] == [
+            "check",
+            "download",
+        ]
+        assert all(event["client_id"] == "client-1" for event in ticket_service.drive_events)
     finally:
         checked.temporary_directory.cleanup()
 
@@ -160,5 +190,3 @@ def test_drive_oauth_callback_rejects_wrong_state() -> None:
         assert exc_info.value.code == "DRIVE_OAUTH_DENIED"
     finally:
         callback.close()
-
-\n

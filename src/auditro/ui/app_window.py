@@ -571,7 +571,13 @@ class MainWindow(QMainWindow):
         )
         self.register_view("master_tasks", MasterTasksView(task_svc, actor, client_svc))
         self.register_view("activity", ActivityView(activity_svc, actor))
-        tickets_view = TicketsView(ticket_svc, actor, client_svc, approval_svc)
+        tickets_view = TicketsView(
+            ticket_svc,
+            actor,
+            client_svc,
+            approval_svc,
+            drive_service=drive_svc,
+        )
         tickets_view.notification_requested.connect(self.show_tray_notification)
         tickets_view.resubmit_requested.connect(
             lambda ticket_id, client_id, gate: self._open_ticket_resubmission(
