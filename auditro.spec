@@ -1,11 +1,13 @@
 # PyInstaller spec for Auditro (--onedir Windows desktop build)
 # Build: uv run pyinstaller auditro.spec --clean --noconfirm
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
 block_cipher = None
 project_root = Path(SPECPATH)
 
 datas = []
+datas += collect_data_files("nepali_datetime")
 if (project_root / "assets").is_dir():
     datas.append((str(project_root / "assets"), "assets"))
 if (project_root / "rules").is_dir():
