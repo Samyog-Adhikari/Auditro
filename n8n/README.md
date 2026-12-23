@@ -14,7 +14,7 @@ n8n start
 - `drive_intake.json` remains an earlier Drive sync starter; it is not part of the Drive Link Gate intake path.
 - `daily_task_generator.json` and `sla_reminders.json` remain the existing scheduled workflow definitions.
 
-The gate worker remains a separately supervised Python process (`python -m auditro.worker`). n8n never uses Execute Command, downloads client files, or decides pass/fail. M14-T3 currently supports XLSX for `#bill`; other gates and scanned document support remain pending.
+The gate worker remains a separately supervised Python process (`python -m auditro.worker`). n8n never uses Execute Command, downloads client files, or decides pass/fail. The shared worker and ticket pipeline now accept XLSX, PDF, DOCX, and supported image scans for `#bill`; other gates and live workflow validation remain pending.
 
 ## Credentials and environment
 

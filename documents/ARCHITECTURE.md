@@ -8,6 +8,8 @@ For a small accounting practice running on Windows laptops with **no Docker, no 
 
 - **Zero server to maintain for UI:** Every staff laptop runs the installed `auditro.exe` (PySide6). Pure Python rules, Excel/PDF parsing, local Tesseract OCR, and report generation run right on the laptop CPU.
 - **One shared source of truth:** **Supabase (PostgreSQL + Auth + RLS + Realtime)** holds users, clients, **Master & Daily Task Lists**, tickets, rounds, findings, history, approvals, and the append-only **Admin Activity Log**.
+- Passing a ticket creates an ordered approval plan for its round. Migration `0020` enforces the server-side matrix and next-role order; the desktop displays the plan and never treats a gate pass as approval.
+- The synchronous data client handles normal queries. `RealtimeService` uses an async Supabase client on a background asyncio thread for ID-only events, then Qt views refetch authorized rows using the signed-in client and existing RLS.
 - **Safe secret boundary:** Staff `.exe` files only contain the public Supabase URL + `anon` key. Per-user Supabase login + Row-Level Security (RLS) controls what each user can read or write.
 - **Zero duplicate polling:** If 24/7 email/Drive automation is wanted, **one** free native `n8n` instance runs on one always-on PC and pushes intake records into Supabase — laptops never poll IMAP or Drive independently.
 - **Zero local LLM overhead:** Optional **OpenRouter free API** runs strictly as a PII-redacted advisory helper using each user's own key in Windows Credential Manager (`keyring`).
@@ -163,22 +165,24 @@ stateDiagram-v2
     Claimed --> Open: Admin unassigns (reason)
     Assigned --> Assigned: Admin reassigns (reason)
     Claimed --> Assigned: Admin reassigns (reason)
-    InProgress --> WaitingReview: Linked ticket GatePassed / submitted
-    WaitingReview --> InProgress: Returned by Gate or Senior
-    WaitingReview --> Done: Approved / Completed
-    InProgress --> Done: Non-gate task completed
+    InProgress --> WaitingReview: Linked ticket is ReadyForApproval
+    WaitingReview --> InProgress: Ticket returned or needs verification
+    WaitingReview --> Done: Linked ticket is Released
+    InProgress --> Done: General task with completion note
     Open --> Cancelled: Admin cancels
     Assigned --> Cancelled: Admin cancels
     Done --> [*]
     Cancelled --> [*]
 ```
 
+Migration `0023` links a gate task and its ticket in the same transaction as the source-backed submission. Ticket status changes move the task between `InProgress`, `WaitingReview`, and `Done`; a completion guard rejects direct gate-task completion before ticket release. General task completion stores a required note through the audited transition RPC.
+
 ### 7.2 Gate Ticket State Machine (`core/state_machine.py`)
 
 Retains the proven deterministic states: `Submitted` → `Unrouted` / `Rejected` / `Ingesting` → `Unreadable` / `Extracting` → `NeedsVerification` → `AutoChecking` → `Returned` / `GatePassed` / `Error` → `SeniorReview` → `ReturnedBySenior` / `AwaitingFinalApproval` → `Approved` → `Released` / `Cancelled`.
 
 - Every transition is defined declaratively in one Python table with guard functions.
-- Transitions persisted to Supabase via RPCs that validate the current state, apply updates atomically, write `activity_log`, and (on `Approved`) write `history_facts` in the **same PostgreSQL transaction**.
+- Transitions persisted to Supabase via RPCs that validate the current state and apply updates atomically. Final approval moves the ticket to `Approved`; the senior release transition writes released bill invoice and item-rate `history_facts` plus ticket activity in the **same PostgreSQL transaction**.
 
 ## 8. Rule Engine Design
 
@@ -229,7 +233,7 @@ M14-T1 through M14-T4 now have local intake, authorization, worker, and Gmail wo
 | 9 | Pure `rules/` engine with `Decimal` & YAML | Unit-testable, explainable, auditable, usable offline in `.exe` |
 | 10 | Immutable `activity_log` for Admin visibility | Admin sees every staff action in real time without ability to tamper |
 
-## 12. Planned M14 Drive Link Gate
+## 12. M14 Drive Link Gate
 
 The two entry points converge on one `intake_requests` contract and the existing Python `TicketService`; n8n only receives and replies to mail, and never runs gate rules.
 
@@ -268,9 +272,16 @@ sequenceDiagram
 - A passing rule result remains pending senior/partner approval. Low-confidence required values enter the existing app verification flow. Unknown sender, wrong client/folder, unavailable file, unsupported type, and unsafe file return specific safe codes without disclosing another client's data.
 - Request, ticket, task, and notification events use the append-only activity log. Logs and email responses never include raw document contents, PANs, amounts, tokens, or private Drive URLs.
 
-## 13. Planned M14 Desktop Workflow Additions
+## 13. M14 Desktop Workflow Additions
 
-- Compliance deadlines and pending-document requests are Supabase records scoped by client access. BS dates are explicit, and deadline schedules remain disabled until firm-approved values are supplied.
+- Compliance deadlines and pending-document requests are Supabase records scoped by client access. M14-T7 adds manual BS deadline configuration with an approval source, status calculation, and reasoned manager completion; no tax calendar or holiday is inferred. M14-T8 adds an audited request lifecycle and a reminder draft copied by staff into the configured mail workflow. Owner-project RLS/RPC validation and confirmed firm dates/mail setup are still required.
 - Batch checking is a coordinator over the same per-file pipeline with a maximum of 50 bills, per-file outcomes, cross-batch duplicate detection, and no duplicate ticket submission.
 - `QSystemTrayIcon`, `Ctrl+K`, and `QFileSystemWatcher` are desktop adapters over existing services. They do not bypass RLS or invoke rules on the GUI thread. Watch-folder arrival prompts a check and never submits automatically.
+- M14-T12 implements a debounced Ctrl+K command palette over authenticated, RLS-scoped client, ticket, and submission tables. Results route to existing client/ticket screens; query values are not logged. Live query and role validation remains pending.
 - Daily Task comments use the existing `task_comments` table with assignee/manager RLS, an append-only RPC, and body-free activity summaries. Timers use audited server records. Leave handover uses one row-locking RPC and an all-or-nothing activity trail.
+- M14-T14 stores task timer sessions in UTC through atomic RPCs, permits one active session per staff member, and displays logged minutes beside the Master Task estimate. Only the assigned staff member can start or control the timer; manager report aggregation and live SQL validation remain open.
+- M13-T5 Reports queries tasks by AD date, client, and assignee, and tickets by Kathmandu calendar date, client, and submitter. It aggregates overdue/unstarted tasks, timer totals vs Master Task estimates, first-pass rate, rounds, failed rules, and current ticket-state age from `tickets.updated_at`. Historical time in every prior ticket state still needs an append-only transition source.
+- M12-T7/M13-T10 upload the selected source into a private client/uploader folder and use migration `0019` to atomically link the document, OCR pages, extracted fields, findings, and serialized bill submission to one ticket round. Ticket Review opens stored evidence and reuses the same `TicketService` before appending corrections as a later round. Migration `0024` stages and attaches worker evidence; owner-project Storage/RLS validation remains open.
+- M13-T3 validates Drive file ancestry against the selected client, pins revision/MD5, and Ticket Review warns if current metadata differs. Check File creates or reuses the client's `GateOutput` folder and uploads new files without update/overwrite calls; completed files are skipped when retrying a partial upload. Migration `0028` restricts direct audit-table access and records Drive actions through an active-staff RPC into `drive_access_log` and body-free `activity_log`. OAuth, Shared Drive ACL, and owner-project RLS behavior remain unverified.
+- M14-T15 previews every non-final task assigned to one absent staff member, lets Admin choose replacement owners per task, and applies migration `0018` as one locked transaction with an audit event for each reassignment.
+- M14-T10 adds a per-user `QSystemTrayIcon` notification preference and opens the matching task/ticket when a staff member clicks a notification. Current notifications are emitted when Daily Tasks or Ticket Review refreshes and from an async authenticated Realtime bridge; owner-project permissions and delivery remain unverified in M12-T8.

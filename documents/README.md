@@ -53,9 +53,9 @@ Working documents for building **Auditro**, a Windows desktop application for a 
 | M10 Additional Gates Expansion | `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail` | Each gate has rules, fixtures, profiles, and senior sign-off |
 | M11 Desktop UX & Release Readiness | Light desktop workspace, Supabase validation, clean install & pilot sign-off | UI polish is complete; live validation awaits owner-provided Supabase configuration |
 | M12 Online Workflow Completion | Firm-wide task catalogue, assignment, routing, guarded review actions, and atomic ticket submission | Managers maintain daily work and reviewers use role-checked actions; live RPC validation awaits Supabase configuration |
-| M14 Drive Link & Workspace Features | Shared app/email Drive Link Gate and nine firm workflow additions | Each feature has an approved task, passing regression checks, and owner-provided Supabase/Drive/mail validation where required |
+| M14 Drive Link & Workspace Features | Shared app/email Drive Link Gate, compliance calendar, pending documents, batch checking, tray alerts, task comments, global search, scanner watch, task timing, and leave handover | Each feature has an approved task, passing regression checks, and owner-provided Supabase/Drive/mail validation where required |
 
-The owner approved M14 Phase 1. Implementation is underway one Task ID at a time; live Supabase, Drive, and mail behavior is reported only after owner-project validation. The acceptance criteria and dependencies are in `PRD.md` and `TASK.md`.
+The owner approved M14 Phase 1. Most feature code and local regressions are implemented; live Supabase, Drive, Gmail, n8n, and Windows behavior is reported only after validation in the relevant owner environment. `TASK.md` lists the current 29 open Task IDs, separates local code gaps from project-dependent acceptance, and records the exact migration/feature Done When criteria.
 
 ## Note on Previous Web Prototype
 

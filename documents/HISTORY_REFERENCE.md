@@ -10,14 +10,14 @@ A document can be arithmetically correct and still wrong for this client. Histor
 
 | Source | Trust | Feeds |
 |--------|-------|-------|
-| Tickets that reached Approved | High | All history checks |
+| Tickets that passed the approval matrix and reached Released | High | All history checks |
 | Legacy documents backfilled from Drive `Approved/` and `Archive/` | Medium (`legacy-unverified` until a senior samples and confirms) | Continuity, duplicates, rates |
 | Client master and service catalogue | High (senior maintained) | Rate and item checks |
 | Counterparty master (buyers, vendors) | High after first verified use | New-party flags, name matching |
 | Past findings and senior comments | High | Repeat-error detection |
 | Accepted exceptions (waivers) | High | Suppress repeated known findings |
 
-Only **approved** work is written into history, in the same database transaction as the approval. A rejected or in-progress draft never pollutes history.
+Only fully approved work that a senior releases is written into trusted history, in the same database transaction as the release. Migration `0026_approved_bill_history_context.sql` records the released bill's invoice and item rates and idempotently backfills already released tickets. A rejected, returned, or in-progress draft never pollutes history.
 
 ## 3. Data model (summary)
 
@@ -101,10 +101,10 @@ Indexes on `(client_id, gate, fact_type, key)` and `(client_id, period_bs)`. His
 - Property tests for robust statistics (outputs stable under shuffled input, identical under repeated runs).
 - Regression pack with a realistic year of invoices for 3 sample clients, expected finding counts recorded.
 
-## 12. Planned M14 Intake and Workspace Integration
+## 12. M14 Intake and Workspace Integration
 
 - Drive Link Gate app/email requests use the same client-scoped `HistoryContext` and deterministic history checks as Check File. A Drive folder/code mismatch is rejected or held for verification before it can create a misleading history result.
-- Batch checking may compare each bill with earlier items in that same batch for duplicate file hashes and client/invoice identity. These temporary comparisons do not become `history_facts` and do not suppress approved-history checks.
-- A corrected Drive file creates a new round on the same non-final ticket. Only the final approval RPC writes approved facts, preserving the existing immutable-history rule.
+- Batch checking compares bills with earlier items in the same batch for duplicate file hashes and client/invoice identity, and loads the same client's released-history context for each check. Temporary batch comparisons do not become `history_facts` and do not suppress approved-history checks.
+- A corrected Drive file creates a new round on the same non-final ticket. Only the release transition after final approval writes trusted facts, preserving the immutable-history rule. Desktop and worker checks load same-client approved history before the deterministic engine runs.
 - Compliance deadline completion, pending-document tracking, task comments, timers, and leave handover are operational data; none of them is a source of trusted accounting history.
 - Ticket, document, batch, and search results remain scoped to the authorized client. Cross-client history or batch comparison is prohibited.

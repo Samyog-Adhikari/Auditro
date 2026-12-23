@@ -39,7 +39,7 @@ Shared Drive: Firm Clients
 | AC-4 | Shared Drive disables external sharing and link sharing |
 | AC-5 | Offboarding: disable Google account + set `profiles.is_active = false` in Supabase (blocks all RLS immediately) |
 | AC-6 | Approvers must have access to the client folder before approving |
-| AC-7 | Every Drive read, upload, and denied attempt is logged in `drive_access_log` and `activity_log` |
+| AC-7 | Drive checks, downloads, uploads, revision checks, and denied/unavailable attempts are logged through the authenticated RPC in `drive_access_log` and `activity_log` |
 | AC-8 | Cross-client reads never occur inside one ticket; history queries stay scoped to one client |
 
 ## 5. Detecting New Files (Optional `n8n` on 1 PC)
@@ -52,24 +52,24 @@ Shared Drive: Firm Clients
 
 ## 6. File Pinning & Reproducibility
 
-For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Checksum`, `modifiedTime`, `filename`, and local SHA-256 hash. If edited/deleted in Drive later, the desktop UI shows **"Source changed since review"**.
+For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Checksum`, `modifiedTime`, `filename`, and local SHA-256 hash. Ticket Review can check current metadata under the selected client's configured folder and shows a warning if revision or MD5 changed, or if access/metadata is unavailable. The saved source remains pinned in Supabase for review.
 
 ## 7. Writing Outputs (`O2`–`O6`)
 
-- Save locally first (user-chosen output folder or `%LOCALAPPDATA%\Auditro\outputs\`), then optionally upload to `<ClientCode>/GateOutput/<ticket>/round-<n>/` named `<ticket>_R<round>_<type>.<ext>`.
+- Save locally first, then optionally upload generated outputs to the selected client's `GateOutput` child folder. Existing files are never updated or overwritten; Google Drive creates a new file ID. A partial upload retry skips outputs already uploaded in the current Check File result.
 - On final approval, optionally copy `O6` Gate Certificate to `Approved/`. Never delete or overwrite existing Drive files.
 
 ## 8. Offline / Outage Resilience
 
-- If Google Drive is unreachable, local drag-and-drop checking inside `auditro.exe`, rule evaluation, and PDF/XLSX export continue working normally. Uploads queue or retry when the user clicks **Retry Drive Upload**.
+- If Google Drive is unreachable, local drag-and-drop checking inside `auditro.exe`, rule evaluation, and local export continue working normally. The user can retry a failed GateOutput upload from Check File; completed output uploads are not repeated.
 
 ## 9. M14 Drive Link Gate (local implementation; live validation pending)
 
 ### 9.1 Accepted Channels
 
-- **Desktop:** signed-in staff paste a Drive link, choose an accessible client and gate, and preview the source metadata before checking. `DriveService` fetches through that user's Google OAuth identity and the result enters the existing `TicketService`.
+- **Desktop:** signed-in staff link Google Drive in Settings with per-user OAuth PKCE, then paste a Drive link and choose an accessible client in Check File. The app downloads a supported pinned revision in a background worker and calls the existing `TicketService`. After migration `0019`, ticket submission stores the source document, Drive file/revision/MD5 metadata, OCR pages, extracted fields, and findings through one atomic RPC. Ticket Review can reopen the saved source and append verified or corrected work as a new round; it can also compare the current Drive revision and warn before approval. Check File can upload generated outputs into a private client `GateOutput` folder without overwriting existing files. Migration `0028` records Drive events in `drive_access_log` and `activity_log` through an authenticated RPC.
 - **Email:** for the current phase, the subject is `#bill client:<CODE>` and the plain-text body contains exactly one Google Drive link. The n8n Gmail workflow checks the first `Authentication-Results` header from Gmail, requires the company sender domain, a DMARC pass for that domain, and matching passing SPF or DKIM identity. It inserts one idempotent `intake_requests` row and binds the RFC/Gmail message and thread IDs. A headless Python worker on the single automation PC performs file validation and the gate check. A separate n8n outbox workflow sends the saved reply through Gmail Thread Reply.
-- Both paths are designed to use the same input safety, OCR/extraction, client service context, approved history, `#bill` rules, ticket/round persistence, verification flow, and approval matrix. The local worker currently supports XLSX through the shared `TicketService`; PDF/photo OCR and app-side field verification remain pending M13-T1. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
+- Both paths use the shared input safety, OCR/extraction, client service context, and deterministic `#bill` rules. The desktop path uses the signed-in user's Drive OAuth token; the headless worker uses its protected automation credential. Both persist private source evidence, and the worker also persists OCR page and extracted-field evidence through the request-bound transaction. OCR verification and senior approval are separate steps. n8n is orchestration and mail delivery only; it does not execute shell commands or run rules.
 
 ### 9.2 Required Authorization Checks
 
@@ -88,4 +88,4 @@ For every file attached to a round, store: `fileId`, `headRevisionId`, `md5Check
 - Reply codes cover invalid link, no access, inactive/unknown staff, wrong client/folder, unsupported file, unsafe/corrupt source, needs verification, findings, and worker failure. The response contains only safe next steps and the ticket reference.
 - Authenticated malformed requests receive a short correction in their original thread. A Gmail-ID marker prevents a correction reply from being duplicated after a retry. Unauthenticated messages are marked read without a reply to prevent backscatter to forged sender addresses.
 - On user-authenticated app input, findings appear in the desktop review context. No public link is created, no source bytes are copied into email, and all reads/denials are auditable.
-- Local implementation status: migrations `0010`–`0013`, worker code, Gmail workflow JSON, and local worker/workflow tests are present. The SQL has not been run against the owner Supabase project, and n8n is not installed here. Live database, Google Drive, company-mail authentication, Gmail threading, and Windows supervision checks remain pending. The current email path supports `#bill` only and the worker supports XLSX only. Use `documents/OPERATIONS.md` for the owner test setup.
+- Local implementation status: migrations `0010`–`0028`, worker code, Gmail workflow JSON, per-user desktop OAuth PKCE, pasted-link UI, shared multi-format evaluation and released-history rules, desktop/worker source and OCR persistence, persisted Unrouted routing, revision comparison, GateOutput uploads, Drive audit RPC, Ticket Review verification, and local unit/UI tests are present. The SQL has not been run against the owner Supabase project, and n8n is not installed here. Live database, Storage RLS, Google Drive, company-mail authentication, Gmail threading, and Windows supervision checks remain pending. PDF/A conformance and remaining M13/M14 work are open. Drive resolution accepts supported XLSX, PDF, DOCX, and image scans, pins revision metadata, and verifies the downloaded MD5. Use `documents/OPERATIONS.md` for owner test setup.

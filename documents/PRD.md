@@ -64,7 +64,7 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 - **Local Drag-and-Drop Checker** in `.exe` + `O2`–`O6` PDF/XLSX/annotated/certificate outputs.
 - **Local Tesseract 5 OCR (`eng`+`nep`)** + split-pane PySide6 **Verification Overlay** screen.
 - **History Store & Checks** (`HIST-01`..`13`, waivers, learning mode, legacy backfill).
-- **Approvals Workflow** (approval matrix, no self-approval, atomic history write on `Approved`).
+- **Approvals Workflow** (approval matrix, no self-approval, trusted history written atomically when an approved ticket is released by a senior).
 - **Clients & Service Catalogue** CRUD + **Rules Viewer / Dry Run** screen.
 - **Reports & CSV Export** (first-pass rate, avg rounds, most-failed rules, time-in-state, staff task completion).
 - **Single-PC Optional n8n Workflows** for authenticated company Gmail intake and threaded replies (`O1`), plus Google Drive polling.
@@ -73,8 +73,8 @@ A lightweight **Windows desktop `.exe` application (Auditro)** installed on ever
 ### 6.2 Next (`M10`)
 `#vat`, `#tds`, `#ledger`, `#bank`, `#payroll`, `#itr`, `#mail`.
 
-### 6.3 Planned M14 Workspace and Drive Link Features
-The owner-approved M14 scope is defined by US-12 through US-21. It adds Drive-link Gate intake, compliance deadlines, requested documents, folder batch checking, Windows notifications, Daily Task comments, global search, scanner watch folders, time tracking, and leave handover. Implementation and live validation are tracked by Task ID in `TASK.md`.
+### 6.3 M14 Workspace and Drive Link Features
+The owner-approved M14 scope is defined by US-12 through US-21. Local implementation covers Drive-link Gate intake, compliance deadlines, requested documents, folder batch checking, Windows notifications, Daily Task comments, global search, scanner watch folders, time tracking, and leave handover. Live Supabase, Drive, mail, n8n, and Windows pilot validation remains tracked by Task ID in `TASK.md`.
 
 ## 7. User Stories & Acceptance Criteria
 
@@ -93,7 +93,7 @@ The owner-approved M14 scope is defined by US-12 through US-21. It adds Drive-li
 - **AC2:** Admin can assign any task to a specific staff member, reassign it, or release it back to Open.
 - **AC3:** Any active staff member can click **Pick Task** on an Open task. Claiming uses an atomic Supabase RPC (`claim_task`) with `WHERE assigned_to IS NULL` — if two staff click simultaneously, **exactly one succeeds** and the second receives `"Already claimed by <Name>"`.
 - **AC4:** **Shared Visibility Rule:** Once a task is assigned by admin or picked by Staff A, **every other staff member immediately sees `"Assigned to: <Name>"` or `"Picked by: <Name>"` plus current status** (updated live via Supabase Realtime + manual Refresh). Confidential client attachments/files remain protected by Drive ACL / RLS.
-- **AC5:** A staff member can release their own claimed task back to the Open pool with a mandatory note (audited), or mark it `In Progress` → `Submitted for Review` → `Done` (linked to a Gate Ticket when the task has a gate).
+- **AC5:** A staff member can release their own claimed task back to the Open pool with a mandatory note (audited). A general task can move from `In Progress` to `Done` only with a completion note. A gate task opens Check File with its assigned client and gate, links its ticket atomically, moves to review when the ticket is ready, returns to `In Progress` when the ticket is returned or needs verification, and reaches `Done` only when that same ticket is released.
 
 ### US-4 Admin Activity Visibility
 - **AC1:** Admin has a dedicated **Activity Monitor** screen showing a chronological feed of all staff actions: sign-in/out, task created/assigned/picked/released/completed, ticket created, file checked, OCR edit, finding waived, approved/returned/released, client/rule edited, AI advisory call.
@@ -108,22 +108,24 @@ The owner-approved M14 scope is defined by US-12 through US-21. It adds Drive-li
 ### US-6 Resubmission & Rounds
 - **AC1:** Resubmitting creates a new round linked to the same ticket (`QG-<BS_YEAR>-<0000>`). Previous rounds remain viewable.
 - **AC2:** Resubmission on an `Approved` or `Released` ticket is refused.
+- **AC3:** The new round marks findings `new`, `still_open`, or `resolved`; the check result continues to come from deterministic rules.
 
 ### US-7 Local OCR & Visual Verification
 - **AC1:** Native Excel/CSV and native-text PDFs bypass OCR. Scans, photos, HEIC, and mixed PDFs run local Tesseract 5 (`eng` + `nep`) with preprocessing.
 - **AC2:** Required fields below `0.70` confidence (or missing) move the ticket to `NeedsVerification`.
 - **AC3:** The PySide6 **Verification Screen** shows the page image with zoom/pan + color-coded bounding boxes on the left and editable fields on the right. Every edit logs `value_ocr`, `value_final`, actor, and timestamp.
 - **AC4:** Seniors see an **"Edits since OCR"** panel highlighting edits that flipped a failing rule to passing.
+- **AC5:** Ticket Review can open a private saved source and its OCR page evidence. Verified field changes run the shared gate service and are saved with a new round and append-only activity event.
 
 ### US-8 History-Based Review & Waivers
-- **AC1:** Only `Approved` work writes to `history_facts` (atomically inside approval RPC).
+- **AC1:** Only fully approved work that a senior releases writes invoice/rate facts to `history_facts`, atomically with the `Approved` → `Released` transition. Submitted, returned, and in-progress work never enters trusted history.
 - **AC2:** Checks `HIST-01`..`13` detect gaps, exact/fuzzy duplicates, rate drift, outliers, new counterparties, changed PAN, recurring omissions, regressions, and repeat errors.
 - **AC3:** Seniors can waive history-based Major/Minor/Info findings with mandatory reason and optional expiry. Arithmetic/identity/exact-duplicate Blockers cannot be waived.
 
 ### US-9 Approvals, Outputs & Reports
-- **AC1:** Approval matrix determines required steps (`senior`, escalated `manager`/`partner`). Submitter cannot self-approve; same person cannot approve twice.
-- **AC2:** Generate outputs `O2`–`O6` directly from the `.exe` (findings PDF, extracted XLSX, annotated source PDF/PNG, searchable PDF/A, gate certificate PDF) and optionally upload to Google Drive `GateOutput/`.
-- **AC3:** Reports screen (Manager+) covers task completion by staff, SLA/idle tasks, gate first-pass rate, avg rounds, most-failed rules, and time-in-state; CSV export.
+- **AC1:** Each passing ticket round stores the ordered plan from the server-enforced approval matrix, including amount/risk escalation. Only the next required role can approve; the submitter cannot self-approve, the same person cannot approve twice, and the ticket remains pending until all steps are complete.
+- **AC2:** Generate outputs `O2`–`O6` directly from the `.exe` (findings PDF, extracted XLSX, annotated source PDF/PNG, searchable PDF text layer, gate certificate PDF) and optionally upload to the selected client's Google Drive `GateOutput/` folder. Never overwrite an existing Drive file. PDF/A conformance for O5 remains an open implementation task.
+- **AC3:** Reports screen (Manager+) filters by AD date range, client, and staff, and covers task completion by staff, overdue tasks, unstarted open tasks, gate first-pass rate, average rounds, most-failed rules, completed time per ticket status, current ticket-state age, and actual vs estimated task time; CSV export matches the loaded scope. Migration `0021` records ticket status and round transitions; existing tickets receive a baseline snapshot, since earlier state history cannot be reconstructed.
 
 ### US-10 Optional OpenRouter Free AI Helper
 - **AC1:** Disabled until the user enters their own free OpenRouter API key in **Settings** (stored in Windows Credential Manager via `keyring`) and toggles AI Advisory ON.
@@ -135,6 +137,7 @@ The owner-approved M14 scope is defined by US-12 through US-21. It adds Drive-li
 - **AC1:** Staff see client attachments/Drive links only when authorized (RLS + Drive permission check).
 - **AC2:** Never create public Drive share links.
 - **AC3:** Logs contain IDs/codes/event types only — never PANs, names, amounts, or file contents.
+- **AC4:** Drive checks, downloads, uploads, revision checks, and denied/unavailable attempts use an active-staff RPC that appends `drive_access_log` and a body-free activity event. Direct table writes are revoked; no Drive URL, token, or file contents are stored.
 
 ## 7.1 Approved M14 User Stories
 
@@ -149,15 +152,17 @@ These approved requirements extend the existing Windows desktop and Supabase pro
 - **AC6:** Request identity is unique and worker claims are atomic. Retries never create duplicate tickets or rounds. A corrected file creates a new round on the same non-final ticket; approved/released tickets cannot be resubmitted.
 - **AC7:** Low-confidence scans become `NeedsVerification` and are completed in the app. Passing a gate never approves a ticket; the existing approval matrix still applies.
 - **AC8:** No raw document text, PAN, amount, password, or access token is returned in email or recorded in operational logs.
+- **AC9:** Ticket Review compares the ticket's pinned Drive revision and MD5 with current metadata under the client's configured folder and warns when the source changed or cannot be confirmed.
+- **AC10:** Drive check, download, upload, revision-check, and denied/unavailable events use a protected active-staff RPC. Audit events store file IDs and event codes only, contain no links/tokens/content, and do not expose direct table writes.
 
 ### US-13 Compliance Deadline Calendar
-- **AC1:** Authorized staff see per-client VAT, TDS, and payroll obligations with BS due date, period, owner/task, and status: Done, Due Soon, Due, or Overdue.
+- **AC1:** Authorized staff see per-client VAT, TDS, and payroll obligations with BS due date, period, owner/task, and status: Done, Due Soon, Due, or Overdue. An explicitly configured date is Due Soon when it is one to seven days away.
 - **AC2:** Deadline rules and holidays come from firm-approved configuration. No unverified tax deadline or rate is invented or silently enabled.
-- **AC3:** Completion links to an approved task/ticket or an audited manager override with a reason.
+- **AC3:** Completion links to an approved task/ticket or an audited manager override with a reason. The local manager override path records the reason in the deadline row and activity log.
 
 ### US-14 Pending Client Documents
 - **AC1:** Staff record requested document type, client, period, request date, due date, owner, and status (Waiting, Received, Waived, or Cancelled).
-- **AC2:** Staff can draft a client reminder using the request details. Sending remains an explicit action and uses the configured company mail workflow.
+- **AC2:** Staff can draft and copy a client reminder using the request details. Sending remains an explicit action and uses the configured company mail workflow; the app does not auto-send a draft.
 - **AC3:** Receipt links the document to the appropriate task/ticket when applicable and writes an activity event.
 
 ### US-15 Batch Bill Checking
@@ -167,7 +172,7 @@ These approved requirements extend the existing Windows desktop and Supabase pro
 - **AC4:** Staff can open an individual failed/NeedsVerification item and submit or export its results independently.
 
 ### US-16 Windows Task and Ticket Notifications
-- **AC1:** The app's `QSystemTrayIcon` reports task assignment/reassignment and ticket return events, using Realtime with a manual refresh fallback.
+- **AC1:** The app's `QSystemTrayIcon` reports task assignment/reassignment and ticket return events. Refresh and authenticated Realtime event routing are implemented locally; owner-project subscription and Windows notification validation remain under M12-T8.
 - **AC2:** Notifications contain only the minimal task/ticket reference and status; confidential client data, PANs, and amounts are not shown.
 - **AC3:** Clicking a notification opens the relevant authorized screen. Notifications respect Windows availability and can be disabled in Settings.
 
@@ -190,9 +195,15 @@ These approved requirements extend the existing Windows desktop and Supabase pro
 - **AC3:** Manual adjustments require an authorized role, reason, and activity audit.
 
 ### US-21 Leave Handover
-- **AC1:** An Admin selects an absent staff member, previews their non-final assigned tasks, chooses replacement assignees, and confirms one handover.
+- **AC1:** An Admin selects an absent staff member, previews their non-final assigned tasks across dates, chooses replacement assignees per task, and confirms one handover.
 - **AC2:** A single atomic RPC reassigns the selected tasks, preserves task state, records the handover reason and per-task audit events, and changes nothing if validation fails.
 - **AC3:** Done and Cancelled tasks are excluded; no task becomes unassigned or double-owned during the handover.
+
+### US-22 Admin Staff and Client Access
+- **AC1:** Admin invites staff using the verified company email domain through a server-side Supabase function. The new account starts as junior and active; role and rule approval access are changed separately by an Admin.
+- **AC2:** Admin grants or revokes staff access to client files. Client membership changes use a guarded RPC and append an activity event without logging client details or staff email addresses.
+- **AC3:** Deactivation is blocked while the staff member owns non-final tasks, until Admin completes Leave Handover. The last active Admin cannot be demoted or deactivated.
+- **AC4:** Inactive profiles immediately lose RLS access. The desktop contains only the Supabase URL and anon key; the invitation function holds its service-role credential server-side.
 
 ## 8. Success Metrics (Pilot)
 

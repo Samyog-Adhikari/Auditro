@@ -16,7 +16,7 @@ Version 0.3 | Read `PRD.md`, `ARCHITECTURE.md`, `TRD.md`, `RULES.md`, and `TASK.
 10. **No client data in logs.** Log IDs, event codes, and `correlation_id` only — never PANs, names, amounts, or document text.
 11. **Every rule has passing and failing fixtures.** Tax values live in dated parameter files (`rules/params/`).
 12. **Never trust OCR silently.** Carry `confidence` and `source` with every extracted value; low-confidence required fields go to the PySide6 Verification screen.
-13. **Only approved work enters history**, inside the approval RPC transaction. History is immutable (`superseded_by`).
+13. **Only released work enters trusted history.** A ticket must finish its approval plan and be released by a senior; the release transaction writes history atomically. History is immutable (`superseded_by`).
 14. **UI thread stays responsive.** Run Supabase HTTP, OCR, PDF parsing, and OpenRouter calls on `QThreadPool` workers (`ui/workers.py`), never on the Qt main thread.
 15. **Drive Link Gate has one evaluation path.** App and mail intake call the same Python `TicketService`, OCR/extraction, history, and rule engine. n8n does not decide results and must never use Execute Command.
 16. **Automation secrets stay on the automation PC.** Only the headless worker and n8n there may access service-role or Google service credentials. The staff `.exe` uses its public anon key, user JWT, and per-user Drive OAuth only.
@@ -24,6 +24,7 @@ Version 0.3 | Read `PRD.md`, `ARCHITECTURE.md`, `TRD.md`, `RULES.md`, and `TASK.
 18. **No auto-submit from batch/watch intake.** Folder batches, watched scans, and Drive events run safety checks and show progress; staff still decide whether to submit or approve.
 19. **Do not guess compliance schedules.** Store only partner/firm-approved BS deadlines and holiday rules. Mark unresolved dates `CONFIRM` and keep affected reminders disabled.
 20. **Keep history and ticket lifecycle intact.** Batch duplicates are not approved history. Corrected work adds a new round to the same non-final ticket. Pass is never approval.
+21. **Drive artifacts stay client-scoped and auditable.** Resolve the parent chain before downloading or uploading, compare pinned revision plus MD5 before review, create new output files without overwrite, and write checks/uploads/revision checks through the authenticated audit RPC. Never log URLs or file contents.
 
 ## 2. Python Style
 

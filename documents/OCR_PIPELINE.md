@@ -81,7 +81,8 @@ Applied with OpenCV (headless), Pillow and NumPy:
 - Engine: Tesseract 5 with `tessdata_best` models for English (`eng`) and Nepali (`nep`). Run `eng+nep` on pages that contain Devanagari, `eng` otherwise.
 - Output: TSV (word text, bounding box, confidence, block and line IDs) and optional hOCR.
 - Page segmentation: `--psm 6` (uniform block) for invoices, `--psm 4` for column documents, `--psm 11` for sparse text. Engine mode `--oem 1`.
-- PDFs: OCRmyPDF produces a searchable PDF/A copy (kept as an output) and a text sidecar.
+- Scanned PDFs and images: the local pipeline adds an invisible OCR text layer to O5. The current PyMuPDF writer creates a searchable PDF but does not convert or validate PDF/A; PDF/A conversion remains open under M13-T1.
+- Submitted documents are stored in the private Supabase Storage bucket defined by migration `0019`. OCR page text, word confidence/bounds, optional normalized page images, and extracted field metadata are linked to the ticket round. Ticket Review loads those records and re-runs `TicketService` after a reviewer edits fields; the result is saved as a new round so prior findings remain available.
 - Numeric zones: restrict to digits and punctuation with a character whitelist when a layout profile marks a zone numeric.
 - Devanagari digits (०-९) are normalised to ASCII digits. The raw text is kept.
 - Common confusions (O and 0, l and 1, S and 5, B and 8) are corrected **only** inside fields typed numeric, and only if the corrected value passes the field validator (for example PAN is 9 digits).
@@ -176,7 +177,7 @@ When any required field needs verification, ticket status becomes `NeedsVerifica
 | O2 | Findings report | PDF | Every round, saved to Drive |
 | O3 | Extracted data workbook | XLSX (header, lines, confidence, source page) | Every round |
 | O4 | Annotated source | PDF or PNG with boxes and rule IDs on the failing values | When findings have locations |
-| O5 | Searchable copy | PDF/A with text layer | When the source was scanned |
+| O5 | Searchable copy | PDF with invisible text layer; PDF/A conformance not yet provided | When the source was scanned |
 | O6 | Gate certificate | One-page PDF: ticket, rounds, rule version, file hashes, approvals | On final approval |
 | O7 | Gate-specific outputs | For example VAT worksheet, bank reconciliation sheet | Added per gate |
 
@@ -215,17 +216,19 @@ If targets are not met for a capture type (for example dim phone photos), the Ga
 
 `pytesseract` or direct Tesseract CLI, `ocrmypdf`, `pypdfium2` (rasterisation, permissive licence), `pdfplumber`, `opencv-python-headless`, `Pillow`, `pillow-heif`, `numpy`, `rapidfuzz`, `python-docx`, `openpyxl`, `reportlab`, `pypdf`, LibreOffice headless (optional for legacy `.doc`/`.xls`), Windows Defender CLI (`MpCmdRun.exe`). Avoid AGPL libraries in the core unless the firm accepts the licence.
 
-## 16. Planned M14 Online, Batch, and Watch-folder Intake
+## 16. M14 Online, Batch, and Watch-folder Intake
 
 ### 16.1 Drive Link Sources
 
 The existing safety → normalize → classify → extract → confidence → rules pipeline remains canonical. A desktop-pasted link and a gate-mailbox link are only alternate ways to locate a Drive source; neither is a separate parser or rules path.
 
-1. Accept only canonical `drive.google.com` and `docs.google.com` links. Parse the file ID; reject arbitrary hosts, malformed IDs, public-only access, folders, shortcuts that cannot be resolved safely, and unsupported MIME types.
+1. Accept only canonical `drive.google.com` and `docs.google.com` links. Parse the file ID; reject arbitrary hosts, malformed IDs, public-only access, folders, shortcuts that cannot be resolved safely, and unsupported MIME types. Desktop links use per-user PKCE OAuth; mail requests use the worker's protected automation credential.
 2. Resolve metadata through the authorized Drive API. Check the file parent chain against the selected client's configured Shared Drive folder, then pin `fileId`, revision, checksum, modified time, name, MIME type, size, and local SHA-256 before reading content.
 3. Export Google Docs/Sheets/Slides to an allowed source type and route through the documented normalization path. Gate the export against size/page limits and the source hash.
 4. Apply the same active-user, client membership, client-code, file-safety, OCR confidence, and deterministic rule checks for app and email entry.
 5. Return safe intake error codes for invalid links, denied access, wrong client/folder, unsupported content, unsafe files, and worker errors. Do not include private Drive URLs or source contents in an email.
+
+Migration `0028` records Drive check/download/upload/revision-check events through an authenticated RPC. Ticket Review compares the saved Drive revision and MD5 with current client-folder metadata and warns if they changed or cannot be checked. GateOutput uploads create new files under the selected client folder; a retry skips outputs already completed in the current upload attempt.
 
 The email worker stores a verification-needed state when required extracted fields fall below threshold. Corrections in the desktop verification view rerun the rules and append a new round to the same non-final ticket; approval remains a separate senior/partner action.
 
