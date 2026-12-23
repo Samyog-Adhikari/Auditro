@@ -42,5 +42,3 @@ def test_search_service_rejects_control_characters_and_invalid_limits() -> None:
     with pytest.raises(GateError) as exc_info:
         service.search("ABC", limit=51)
     assert exc_info.value.code == "SEARCH_LIMIT_INVALID"
-
-\n

@@ -57,5 +57,3 @@ def test_history_migration_backfills_through_idempotent_release_writer() -> None
     assert "get_bill_history_context" in sql
     assert "public.has_client_access(p_client_id)" in sql
     assert "update public.tickets set status = status" not in sql
-
-\n

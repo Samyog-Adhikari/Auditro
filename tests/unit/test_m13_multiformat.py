@@ -188,5 +188,3 @@ def test_watch_folder_returns_only_new_stable_supported_scans(tmp_path: Path) ->
 
     assert {path for path, _digest in found} == {new_scan, copied_scan}
     assert found[0][1] == found[1][1]
-
-\n
